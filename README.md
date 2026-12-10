@@ -60,6 +60,16 @@ pnpm tauri dev
 pnpm tauri build
 ```
 
+### 测试
+
+```bash
+pnpm build              # TypeScript 类型检查 + 前端产物构建
+pnpm test               # 前端单元测试（Vitest）
+cd src-tauri && cargo test --offline   # 后端单元测试
+```
+
+> 后端有 3 个 `ignored` 用例（图标提取、GDI 绘制）需要真实交互式桌面，在无桌面会话中会跳过，属正常现象。
+
 ## 项目结构
 
 ```
@@ -67,17 +77,24 @@ GStart/
 ├── docs/                    # 文档
 │   ├── 01-requirements.md   # 需求文档
 │   ├── 02-design.md         # 设计文档
-│   └── 03-plan.md           # 项目计划
+│   ├── 03-plan.md           # 项目计划
+│   ├── 04-test.md           # 测试方案
+│   ├── 05-gap-plan.md       # 对照 VStart 5.7 的功能补齐清单
+│   └── archive/             # 历史材料
 ├── src/                     # 前端源码
-│   ├── components/          # React组件
+│   ├── components/          # React组件（layout/shortcuts/settings/plugins/common）
 │   ├── stores/              # Zustand状态管理
+│   ├── lib/                 # 工具函数（密码、对话框总线等）
 │   ├── styles/              # SCSS样式
 │   └── main.tsx             # 入口文件
 ├── src-tauri/               # Tauri后端
 │   ├── src/
-│   │   ├── commands/        # Tauri命令
-│   │   ├── db/              # 数据库
-│   │   └── models/          # 数据模型
+│   │   ├── commands/        # Tauri命令（按领域拆分：shortcuts/skins/login/...）
+│   │   ├── db/              # 数据库访问层
+│   │   ├── models/          # 数据模型
+│   │   ├── scheduler.rs     # 计划任务调度
+│   │   ├── crypto.rs        # DPAPI 加解密
+│   │   └── input_hook.rs    # 全局鼠标钩子
 │   └── Cargo.toml
 ├── package.json
 └── README.md

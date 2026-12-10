@@ -57,8 +57,29 @@ pnpm tauri dev
 ### 构建
 
 ```bash
-pnpm tauri build
+pnpm tauri build                    # 安装包（NSIS）
+pnpm tauri build --bundles nsis     # 只打 NSIS，跳过需要 WiX 的 MSI
 ```
+
+### 发行包
+
+本项目是绿色便携软件，因此同时提供两种形式：
+
+| 形式 | 产物 | 适用 |
+|------|------|------|
+| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.3.0_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
+| 便携版 | `release/GStart-1.3.0-x64-portable.zip` | 解压即用，数据留在程序目录 |
+
+便携版打包（不依赖 NSIS，可随时重新生成）：
+
+```bash
+mkdir -p release/GStart-1.3.0-portable
+cp src-tauri/target/release/gstart.exe release/GStart-1.3.0-portable/
+# 附一份 README.txt 说明解压位置、迁移方式与卸载步骤，再压成 zip
+```
+
+> 两种形式都用 exe 同目录的 `data/`，不要放到 `Program Files` 等只读目录——
+> 程序需要在该目录创建数据库，失败时会弹窗提示并写入 `%TEMP%\gstart-startup-error.log`。
 
 ### 测试
 

@@ -56,7 +56,7 @@
 | 13 | ✅ 完成 | 网络连通边沿触发（可配探测地址）、仅日期触发（含每年重复） |
 | 14 | ✅ 完成 | 独立登录窗口 + 注入填充脚本；密码 DPAPI 加密落库 |
 | 15 | ✅ 完成 | manifest 版本比对（逐段数字）、关于页检查更新、清单地址可配 |
-| 16 | ✅ 完成 | 需求文档 2.2.4 / 2.6.3-2.6.4 / 2.8.2、README、本清单已同步；版本统一 1.3.0；前端 `pnpm build` 通过、`pnpm test` 141 用例通过；后端逐模块 `cargo test --offline` 通过 |
+| 16 | ✅ 完成 | 需求文档 2.2.4 / 2.6.3-2.6.4 / 2.8.2、README、本清单已同步；版本统一 1.3.0；`pnpm build` 通过、`pnpm test` 141 用例通过、`cargo test --offline` 全量 63 通过 |
 
 ### 五、验证记录
 
@@ -66,10 +66,20 @@
 | 计划任务 | `cargo test --offline scheduler` | 5 passed |
 | 快速登录 | `cargo test --offline login` | 4 passed（前端 6 passed） |
 | 更新检查 | `cargo test --offline update` | 8 passed（含 update 4 项） |
-| 后端全量 | `cargo test --offline` | 59 passed / 3 ignored（任务 14 阶段最后一次完整通过） |
-| 前端构建 | `pnpm build` | 通过 |
+| 后端全量 | `cargo test --offline` | **63 passed / 0 failed / 3 ignored**（21s，交付后完整复跑） |
+| 前端构建 | `pnpm build` | 通过（102 模块，无警告） |
 | 前端全量 | `pnpm test` | 13 文件 / 141 用例通过 |
 
-> **环境说明**：本机 C 盘可用空间长期为 0，D 盘的删除 / 重命名被端点防护（`edrservice`）拦截，
-> 导致 cargo 无法清理中间产物（`failed to write ...rmeta: 拒绝访问`、`database or disk is full`）。
-> 这属于本机环境限制，与代码无关；空间与防护解除后可直接重跑一次全量回归。
+> 3 个 ignored 均为需要真实交互式桌面的用例（图标提取、GDI），在沙箱会话中按设计跳过。
+
+#### 环境问题复盘（2026-12-10 已解除）
+
+交付阶段曾出现"后端全量跑不了"，已定位为**环境问题而非代码问题**，两条独立故障叠加：
+
+1. **C 盘 0 字节**：WorkBuddy 会话修改备份目录堆积 10.07 GB / 12737 个文件（含 `src-tauri/target` 的 `.fingerprint`），
+   直接导致 `Edit`/`Write` 报 `database or disk is full`。旧会话目录释放后回收约 9.5 GB。
+2. **D 盘删除/重命名被拦截**：`File.Delete`、`Remove-Item` 均 ERROR 5，进程内有 `edrservice` 端点防护；
+   cargo 无法删除自己写的 `.o`/`.rmeta`，报 `failed to write ...rmeta: 拒绝访问`。
+   最小探针证明与磁盘空间无关（`rustc m.rs` 生成 exe 成功、删除中间产物失败）。
+
+两项解除后，`cargo test --offline` 一次通过。**后续若再遇到同类报错，先查空间与删除权限，不要怀疑代码。**

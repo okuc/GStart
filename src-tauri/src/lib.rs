@@ -17,6 +17,17 @@ pub struct AppState {
     pub db: Arc<Mutex<Database>>,
 }
 
+/// 启动失败日志的落盘位置。放在 `%TEMP%`，避免依赖可能已经不可写的数据目录。
+fn startup_error_log_path() -> std::path::PathBuf {
+    std::env::temp_dir().join("gstart-startup-error.log")
+}
+
+/// 把失败原因写到指定文件（返回是否写入成功）。
+/// 抽成独立函数是为了可单测——`startup_fatal` 本身会 exit，没法在测试里调用。
+fn write_startup_error_log(path: &std::path::Path, what: &str, detail: &str) -> bool {
+    std::fs::write(path, format!("{what}\n\n{detail}\n")).is_ok()
+}
+
 /// 启动阶段的致命错误：先写日志，再弹系统对话框，最后退出。
 ///
 /// 原先这几步用的是 `expect`，一旦失败进程会直接消失：
@@ -25,8 +36,8 @@ pub struct AppState {
 fn startup_fatal(what: &str, detail: &str) -> ! {
     let msg = format!("{what}\n\n{detail}");
     // 弹窗可能被用户直接关掉，先留一份可追溯的记录
-    let log = std::env::temp_dir().join("gstart-startup-error.log");
-    let _ = std::fs::write(&log, format!("{msg}\n"));
+    let log = startup_error_log_path();
+    write_startup_error_log(&log, what, detail);
 
     #[cfg(target_os = "windows")]
     {
@@ -342,4 +353,44 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_error_log_keeps_what_and_detail() {
+        let path = std::env::temp_dir().join("gstart-test-startup-log.txt");
+        let ok = write_startup_error_log(
+            &path,
+            "无法创建数据目录",
+            "Access is denied. (os error 5)",
+        );
+        assert!(ok, "日志应写入成功");
+
+        let text = std::fs::read_to_string(&path).expect("日志应可读");
+        assert!(text.contains("无法创建数据目录"));
+        assert!(text.contains("os error 5"));
+        // 标题与详情之间要有空行，方便直接贴给用户看
+        assert!(text.contains("\n\n"));
+
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn startup_error_log_reports_failure_on_bad_path() {
+        // 指向一个不存在的目录，写入应失败而不是 panic
+        let path = std::env::temp_dir()
+            .join("gstart-no-such-dir-9f3a")
+            .join("x.txt");
+        assert!(!write_startup_error_log(&path, "t", "d"));
+    }
+
+    #[test]
+    fn startup_error_log_path_is_in_temp() {
+        let p = startup_error_log_path();
+        assert_eq!(p.file_name().unwrap(), "gstart-startup-error.log");
+        assert!(p.starts_with(std::env::temp_dir()));
+    }
 }

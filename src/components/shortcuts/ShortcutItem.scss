@@ -1,0 +1,170 @@
+@use "../../styles/variables" as *;
+
+.shortcut-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 4px;
+  cursor: pointer;
+  border-radius: 4px;
+  transition: background 0.15s, opacity 0.15s;
+  user-select: none;
+
+  &:hover {
+    background: var(--hover-bg, #e8f0fe);
+  }
+
+  &:active {
+    background: var(--active-bg, #d0e2ff);
+  }
+
+  &.dragging {
+    opacity: 0.5;
+  }
+}
+
+.shortcut-icon {
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: var(--bg-secondary, #f5f7fa);
+  overflow: hidden;
+
+  img {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+  }
+}
+
+.shortcut-emoji {
+  font-size: 20px;
+}
+
+.shortcut-name {
+  font-size: 11px;
+  color: var(--text-primary, #333333);
+  text-align: center;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.2;
+  padding: 0 2px;
+}
+
+.view-small .shortcut-item {
+  padding: 4px 2px;
+}
+
+.view-small .shortcut-icon {
+  width: 28px;
+  height: 28px;
+}
+
+.view-small .shortcut-emoji {
+  font-size: 16px;
+}
+
+.view-small .shortcut-name {
+  font-size: 10px;
+}
+
+.view-list .shortcut-item {
+  flex-direction: row;
+  gap: 6px;
+  padding: 4px 6px;
+}
+
+.view-list .shortcut-icon {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.view-list .shortcut-emoji {
+  font-size: 14px;
+}
+
+.view-list .shortcut-name {
+  text-align: left;
+  max-width: none;
+  font-size: 12px;
+}
+
+/* 拖拽插入位置指示：用 inset 阴影，避免 grid 布局内插入占位元素 */
+.shortcut-item.drop-before {
+  box-shadow: inset 0 2px 0 var(--accent, #4a90d9);
+}
+
+.shortcut-item.drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent, #4a90d9);
+}
+
+.shortcut-item.selected {
+  background: var(--selected, #d0e0f5);
+  outline: 1px solid var(--accent, #4a90d9);
+  outline-offset: -1px;
+}
+
+/* 目标路径与使用次数只在「详细」视图显示 */
+.shortcut-target,
+.shortcut-usage {
+  display: none;
+}
+
+.view-detail .shortcut-item {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  width: 100%;
+  box-sizing: border-box;
+
+  .shortcut-icon {
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    background: transparent;
+    border-radius: 4px;
+
+    img {
+      width: 18px;
+      height: 18px;
+    }
+  }
+
+  .shortcut-emoji {
+    font-size: 15px;
+  }
+
+  .shortcut-name {
+    flex: 0 0 34%;
+    text-align: left;
+    font-size: 12px;
+  }
+
+  .shortcut-target {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    font-size: 11px;
+    color: var(--text-secondary, #888);
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    direction: rtl;
+  }
+
+  .shortcut-usage {
+    display: block;
+    flex-shrink: 0;
+    font-size: 11px;
+    color: var(--text-secondary, #888);
+  }
+}

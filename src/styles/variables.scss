@@ -1,0 +1,37 @@
+// Theme variables - use CSS custom properties for runtime skin switching
+
+:root {
+  --titlebar-start: #4a90d9;
+  --titlebar-end: #357abd;
+  --titlebar-text: #ffffff;
+  --bg: #ffffff;
+  --bg-secondary: #f5f7fa;
+  --text: #333333;
+  --text-secondary: #666666;
+  --border: #e0e0e0;
+  --accent: #4a90d9;
+  --hover: #e8f0fe;
+  --selected: #d0e0f5;
+  --scrollbar: #f0f0f0;
+  --scrollbar-thumb: #c0c0c0;
+  --tab-active: #4a90d9;
+  --tab-inactive: #888888;
+  --group-header: #f0f4f8;
+  --shortcut-hover: #e8f0fe;
+  --menu-bg: #ffffff;
+  --menu-hover: #e8f0fe;
+}
+
+// SCSS variables for backward compatibility
+$primary-color: var(--accent);
+$primary-hover: var(--titlebar-end);
+$bg-primary: var(--bg);
+$bg-secondary: var(--bg-secondary);
+$sidebar-bg: var(--bg-secondary);
+$titlebar-bg: linear-gradient(135deg, var(--titlebar-start) 0%, var(--titlebar-end) 100%);
+$text-primary: var(--text);
+$text-secondary: var(--text-secondary);
+$border-color: var(--border);
+$hover-bg: var(--hover);
+$active-bg: var(--selected);
+$shadow: 0 2px 8px rgba(0, 0, 0, 0.1);

@@ -1,0 +1,185 @@
+import { useState, useRef, useEffect } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { useShortcutStore, Shortcut } from "../../stores/shortcutStore";
+import ShortcutEditDialog from "./ShortcutEditDialog";
+import "./ShortcutItem.scss";
+
+interface Props {
+  shortcut: Shortcut;
+  /** 拖拽时用于指示插入位置（由分组容器计算） */
+  dropBefore?: boolean;
+  dropAfter?: boolean;
+  selected?: boolean;
+  /** 非手动排序模式下禁止拖拽，避免打乱用户的手动顺序 */
+  draggable?: boolean;
+  /** Ctrl/Shift 点选时交给分组容器统一维护选择集 */
+  onSelect?: (id: string, modifiers: { ctrl: boolean; shift: boolean }) => void;
+}
+
+const typeIcons: Record<string, string> = {
+  application: "💻",
+  folder: "📁",
+  url: "🌐",
+  file: "📄",
+};
+
+export default function ShortcutItem({ shortcut, dropBefore, dropAfter, selected, onSelect, draggable = true }: Props) {
+  const { launchShortcut, deleteShortcut, updateShortcut } = useShortcutStore();
+  const [showCtx, setShowCtx] = useState(false);
+  const [ctxPos, setCtxPos] = useState({ x: 0, y: 0 });
+  const [showEditDialog, setShowEditDialog] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const ctxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const close = (e: MouseEvent) => {
+      if (ctxRef.current && !ctxRef.current.contains(e.target as Node)) {
+        setShowCtx(false);
+      }
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, []);
+
+  const handleClick = (e: React.MouseEvent) => {
+    // 只有按住 Ctrl / Shift 才进入多选，普通点击保持“点一下就启动”的习惯
+    if (e.ctrlKey || e.metaKey || e.shiftKey) {
+      e.preventDefault();
+      onSelect?.(shortcut.id, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey });
+      return;
+    }
+    launchShortcut(shortcut.id);
+  };
+
+  const handleDragStart = (e: React.DragEvent) => {
+    e.dataTransfer.setData("application/x-gstart-shortcut", shortcut.id);
+    e.dataTransfer.effectAllowed = "move";
+    setIsDragging(true);
+  };
+
+  const handleDragEnd = () => {
+    setIsDragging(false);
+  };
+
+  const handleContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const menuWidth = 160;
+    const menuHeight = 220;
+    let x = e.clientX;
+    let y = e.clientY;
+    if (x + menuWidth > window.innerWidth) x = window.innerWidth - menuWidth - 4;
+    if (y + menuHeight > window.innerHeight) y = window.innerHeight - menuHeight - 4;
+    if (x < 0) x = 4;
+    if (y < 0) y = 4;
+    setCtxPos({ x, y });
+    setShowCtx(true);
+  };
+
+  const handleDelete = () => {
+    if (confirm(`删除 "${shortcut.name}"？`)) {
+      deleteShortcut(shortcut.id);
+    }
+    setShowCtx(false);
+  };
+
+  const handleEdit = () => {
+    setShowEditDialog(true);
+    setShowCtx(false);
+  };
+
+  const handleRunAsAdmin = () => {
+    launchShortcut(shortcut.id, "admin");
+    setShowCtx(false);
+  };
+
+  const handleOpenFileLocation = () => {
+    const target = shortcut.target;
+    const lastSlash = Math.max(target.lastIndexOf("\\"), target.lastIndexOf("/"));
+    if (lastSlash > 0) {
+      const dir = target.substring(0, lastSlash);
+      import("@tauri-apps/plugin-shell").then(({ open }) => open(dir)).catch(() => {});
+    }
+    setShowCtx(false);
+  };
+
+  const handleRefreshFavicon = async () => {
+    setShowCtx(false);
+    try {
+      const favicon = await invoke<{ dataUrl: string }>("fetch_favicon", { url: shortcut.target });
+      if (favicon?.dataUrl) {
+        await updateShortcut(shortcut.id, { iconCache: favicon.dataUrl, id: shortcut.id });
+      } else {
+        alert("未能获取网站图标");
+      }
+    } catch (err) {
+      alert("获取网站图标失败：" + err);
+    }
+  };
+
+  const handleCopyPath = async () => {
+    try {
+      await navigator.clipboard.writeText(shortcut.target);
+    } catch {}
+    setShowCtx(false);
+  };
+
+  return (
+    <>
+      <div
+        className={`shortcut-item ${isDragging ? "dragging" : ""} ${dropBefore ? "drop-before" : ""} ${dropAfter ? "drop-after" : ""} ${selected ? "selected" : ""}`}
+        onClick={handleClick}
+        onContextMenu={handleContextMenu}
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
+        draggable={draggable}
+        title={`${shortcut.name}\n${shortcut.target}`}
+      >
+        <div className="shortcut-icon">
+          {shortcut.iconCache ? (
+            <img src={shortcut.iconCache} alt={shortcut.name} />
+          ) : (
+            <span className="shortcut-emoji">
+              {typeIcons[shortcut.shortcutType] || "📦"}
+            </span>
+          )}
+        </div>
+        <div className="shortcut-name">{shortcut.name}</div>
+        <span className="shortcut-target" title={shortcut.target}>{shortcut.target}</span>
+        <span className="shortcut-usage">{shortcut.useCount} 次</span>
+      </div>
+
+      {showCtx && (
+        <div
+          ref={ctxRef}
+          className="context-menu"
+          style={{ top: ctxPos.y, left: ctxPos.x, position: "fixed" }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <div className="menu-item" onClick={() => { launchShortcut(shortcut.id); setShowCtx(false); }}>打开</div>
+          <div className="menu-item" onClick={handleRunAsAdmin}>以管理员身份运行</div>
+          <div className="menu-divider" />
+          <div className="menu-item" onClick={handleEdit}>编辑</div>
+          {shortcut.shortcutType === "url" && (
+            <div className="menu-item" onClick={handleRefreshFavicon}>更新网站图标</div>
+          )}
+          <div className="menu-item" onClick={handleOpenFileLocation}>打开文件位置</div>
+          <div className="menu-item" onClick={handleCopyPath}>复制目标路径</div>
+          <div className="menu-divider" />
+          <div className="menu-item" onClick={handleDelete}>删除</div>
+        </div>
+      )}
+
+      {showEditDialog && (
+        <ShortcutEditDialog
+          shortcut={shortcut}
+          onSave={(updates) => {
+            updateShortcut(shortcut.id, { ...updates, id: shortcut.id });
+            setShowEditDialog(false);
+          }}
+          onClose={() => setShowEditDialog(false)}
+        />
+      )}
+    </>
+  );
+}

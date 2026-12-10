@@ -1,0 +1,165 @@
+.task-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
+  z-index: 10000;
+}
+
+.task-manager {
+  background: var(--bg, #fff);
+  border-radius: 8px;
+  width: 380px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+}
+
+.task-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border, #e0e0e0);
+
+  h3 { margin: 0; font-size: 14px; color: var(--text, #333); }
+  .close-btn { background: none; border: none; font-size: 16px; cursor: pointer; color: var(--text-secondary, #666); }
+}
+
+.task-list {
+  overflow-y: auto;
+  max-height: 260px;
+  padding: 8px;
+}
+
+.task-empty {
+  text-align: center;
+  padding: 20px;
+  color: var(--text-secondary, #999);
+  font-size: 13px;
+}
+
+.task-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 4px;
+
+  &:hover { background: var(--hover, #e8f0fe); }
+
+  input[type="checkbox"] { cursor: pointer; }
+
+  .task-info {
+    flex: 1;
+    .task-name { font-size: 13px; color: var(--text, #333); }
+    .task-meta { font-size: 11px; color: var(--text-secondary, #999); }
+  }
+
+  .task-delete, .task-edit { background: none; border: none; cursor: pointer; font-size: 14px; }
+}
+
+.task-form-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text, #333);
+}
+
+.task-add-form {
+  padding: 12px;
+  border-top: 1px solid var(--border, #e0e0e0);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  input, select {
+    padding: 6px 8px;
+    border: 1px solid var(--border, #e0e0e0);
+    border-radius: 4px;
+    font-size: 12px;
+    background: var(--bg, #fff);
+    color: var(--text, #333);
+  }
+
+  .datetime-picker {
+    display: flex;
+    gap: 6px;
+
+    input[type="date"], input[type="time"] {
+      flex: 1;
+      padding: 6px 8px;
+      border: 1px solid var(--border, #e0e0e0);
+      border-radius: 4px;
+      font-size: 12px;
+      background: var(--bg, #fff);
+      color: var(--text, #333);
+    }
+  }
+
+  .period-picker {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+
+    input[type="number"] {
+      flex: 1;
+      width: 60px;
+    }
+
+    select {
+      width: 70px;
+    }
+  }
+
+  .form-actions {
+    display: flex;
+    gap: 8px;
+    button {
+      flex: 1;
+      padding: 6px;
+      border: 1px solid var(--border, #e0e0e0);
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 12px;
+      &:first-child { background: var(--accent, #4a90d9); color: #fff; border: none; }
+    }
+  }
+}
+
+.task-footer {
+  padding: 8px 16px;
+  border-top: 1px solid var(--border, #e0e0e0);
+
+  .add-btn {
+    width: 100%;
+    padding: 6px;
+    border: 1px dashed var(--border, #e0e0e0);
+    border-radius: 4px;
+    background: none;
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--text-secondary, #666);
+    &:hover { background: var(--hover, #e8f0fe); }
+  }
+}
+
+.yearly-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-primary, #333);
+  white-space: nowrap;
+
+  input[type="checkbox"] {
+    margin: 0;
+  }
+}

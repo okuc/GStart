@@ -1,0 +1,23 @@
+# dependencies
+node_modules/
+pnpm-store/
+
+# build output
+dist/
+src-tauri/target/
+src-tauri/gen/
+
+# temp / verification artifacts
+.tmp/
+.build-verify*/
+.write-test/
+test-write.txt
+
+# local data & logs
+*.log
+.DS_Store
+Thumbs.db
+
+# editor
+.vscode/
+.idea/

@@ -1,0 +1,740 @@
+# VStart5 复刻版 — 系统设计文档
+
+## 1. 架构概览
+
+```
+┌─────────────────────────────────────────────────────────┐
+│                    Tauri 2 Application                   │
+├─────────────────────────────────────────────────────────┤
+│  Frontend (WebView)                                      │
+│  ┌─────────────┐ ┌─────────────┐ ┌─────────────────────┐ │
+│  │  React/Vue   │ │   Skin      │ │    Plugin System    │ │
+│  │  UI Layer    │ │   Engine    │ │                     │ │
+│  └──────┬──────┘ └──────┬──────┘ └──────────┬──────────┘ │
+│         │               │                    │            │
+│  ┌──────┴───────────────┴────────────────────┴──────────┐ │
+│  │              Tauri IPC Bridge                         │ │
+│  └──────────────────────┬───────────────────────────────┘ │
+├─────────────────────────┼─────────────────────────────────┤
+│  Backend (Rust)         │                                  │
+│  ┌──────────────────────┴───────────────────────────────┐ │
+│  │              Tauri Core Commands                      │ │
+│  └──┬────────┬────────┬────────┬────────┬────────┬──────┘ │
+│     │        │        │        │        │        │        │
+│  ┌──┴──┐ ┌──┴──┐ ┌───┴───┐ ┌──┴──┐ ┌───┴───┐ ┌──┴────┐  │
+│  │Short│ │Hotkey│ │Window │ │Skin │ │Plugin │ │Data   │  │
+│  │cut  │ │Mgr   │ │Mgr    │ │Mgr  │ │Mgr    │ │Store  │  │
+│  └─────┘ └──────┘ └───────┘ └─────┘ └───────┘ └───────┘  │
+│                                                           │
+│  ┌─────────────────────────────────────────────────────┐  │
+│  │              System Integration Layer                 │  │
+│  │  (Global shortcuts, Tray, Window positioning, etc.)  │  │
+│  └─────────────────────────────────────────────────────┘  │
+└─────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 2. 技术选型
+
+### 2.1 核心技术栈
+
+| 层级 | 技术 | 说明 |
+|------|------|------|
+| 桌面框架 | Tauri 2 | Rust后端，WebView前端，体积小、性能好 |
+| 包管理 | pnpm | 快速、节省磁盘空间 |
+| 前端框架 | React 18 + TypeScript | 组件化开发，类型安全 |
+| 状态管理 | Zustand | 轻量级状态管理 |
+| UI组件 | 自定义组件 | 仿QQ风格，不依赖UI库 |
+| 样式 | SCSS + CSS Variables | 支持皮肤主题切换 |
+| 数据存储 | SQLite (via rusqlite) | 持久化存储配置和数据 |
+| 构建工具 | Vite | 快速开发和构建 |
+
+### 2.2 Rust依赖
+
+```toml
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "global-shortcut"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.31", features = ["bundled"] }
+tokio = { version = "1", features = ["full"] }
+notify-rust = "4"        # 系统通知
+open = "5"                # 打开文件/URL
+sysinfo = "0.30"          # 系统信息
+image = "0.25"            # 图标处理
+```
+
+### 2.3 前端依赖
+
+```json
+{
+  "dependencies": {
+    "react": "^18.3",
+    "react-dom": "^18.3",
+    "@tauri-apps/api": "^2.0",
+    "zustand": "^4.5",
+    "sass": "^1.77"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0",
+    "vite": "^5.4",
+    "typescript": "^5.5",
+    "@types/react": "^18.3"
+  }
+}
+```
+
+---
+
+## 3. 模块设计
+
+### 3.1 窗口管理模块 (Window Manager)
+
+#### 职责
+- 主窗口的创建、显示、隐藏
+- 窗口停靠和自动隐藏
+- 窗口位置和大小管理
+- 多显示器支持
+
+#### 设计
+```rust
+pub struct WindowManager {
+    main_window: Option<Window>,
+    dock_position: DockPosition,
+    auto_hide: bool,
+    opacity: f64,
+    always_on_top: bool,
+}
+
+pub enum DockPosition {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+impl WindowManager {
+    pub fn dock_to_edge(&mut self, position: DockPosition) -> Result<()>;
+    pub fn toggle_visibility(&mut self) -> Result<()>;
+    pub fn set_opacity(&mut self, opacity: f64) -> Result<()>;
+    pub fn save_position(&self) -> Result<()>;
+    pub fn restore_position(&mut self) -> Result<()>;
+    pub fn handle_resolution_change(&mut self) -> Result<()>;
+}
+```
+
+#### 自动隐藏机制
+1. 窗口停靠在屏幕边缘
+2. 失去焦点后延迟隐藏（可配置延迟时间）
+3. 鼠标移至边缘触发区域时显示
+4. 隐藏时窗口移到屏幕外，不占用空间
+
+---
+
+### 3.2 快捷方式管理模块 (Shortcut Manager)
+
+#### 数据模型
+```rust
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Shortcut {
+    pub id: String,              // UUID
+    pub name: String,            // 显示名称
+    pub target: String,          // 目标路径/URL
+    pub icon_path: Option<String>, // 自定义图标路径
+    pub icon_cache: Option<String>, // 缓存的图标路径
+    pub args: Option<String>,    // 启动参数
+    pub work_dir: Option<String>, // 工作目录
+    pub run_type: RunType,       // 运行方式
+    pub shortcut_type: ShortcutType,
+    pub group_id: String,        // 所属分组ID
+    pub sort_order: i32,         // 排序序号
+    pub use_count: u32,          // 使用次数
+    pub last_used: Option<i64>,  // 最后使用时间
+    pub created_at: i64,         // 创建时间
+    pub hotkey: Option<String>,  // 绑定的热键
+    pub note: Option<String>,    // 备注
+}
+
+pub enum ShortcutType {
+    Application,
+    Folder,
+    Url,
+    File,
+}
+
+pub enum RunType {
+    Normal,
+    Maximized,
+    Minimized,
+    Admin,
+}
+```
+
+#### 职责
+- 快捷方式的CRUD操作
+- 图标提取和缓存
+- 拖拽排序
+- 频率统计
+- 启动程序/打开URL
+
+#### 图标缓存策略
+1. 首次加载时提取EXE图标，保存到缓存目录
+2. 使用文件哈希作为缓存键
+3. 缓存图标转为WebP格式，减少磁盘占用
+4. 定期清理未使用的缓存
+
+---
+
+### 3.3 分组管理模块 (Group Manager)
+
+#### 数据模型
+```rust
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Group {
+    pub id: String,              // UUID
+    pub name: String,            // 分组名称
+    pub group_type: GroupType,   // 分组类型
+    pub icon: Option<String>,    // 分组图标
+    pub sort_order: i32,         // 排序序号
+    pub is_expanded: bool,       // 是否展开
+    pub is_locked: bool,         // 是否锁定
+    pub password: Option<String>, // 密码保护
+    pub created_at: i64,
+}
+
+pub enum GroupType {
+    Application,
+    Folder,
+    Url,
+    Contact,
+}
+```
+
+---
+
+### 3.4 热键管理模块 (Hotkey Manager)
+
+#### 数据模型
+```rust
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Hotkey {
+    pub id: String,
+    pub name: String,
+    pub key_combination: String,  // 如 "Ctrl+Alt+Z"
+    pub action: HotkeyAction,
+    pub enabled: bool,
+}
+
+pub enum HotkeyAction {
+    ActivateWindow,              // 激活/隐藏主窗口
+    LaunchShortcut(String),      // 启动指定快捷方式 (shortcut_id)
+    SystemAction(SystemAction),  // 系统功能
+}
+
+pub enum SystemAction {
+    LockWorkstation,
+    Shutdown,
+    Restart,
+    Sleep,
+    Hibernate,
+    LogOff,
+    EmptyRecycleBin,
+    VolumeUp,
+    VolumeDown,
+    VolumeMute,
+    Screenshot,
+}
+```
+
+#### 实现
+- 使用Tauri的 `global-shortcut` 插件注册全局热键
+- 热键配置持久化到数据库
+- 运行时动态注册/注销热键
+- 热键冲突检测
+
+---
+
+### 3.5 皮肤引擎 (Skin Engine)
+
+#### 皮肤配置格式
+```json
+{
+  "name": "经典蓝",
+  "version": "1.0",
+  "author": "VStart",
+  "preview": "preview.png",
+  "colors": {
+    "primary": "#1a73e8",
+    "background": "#ffffff",
+    "sidebar_bg": "#f5f5f5",
+    "text": "#333333",
+    "text_secondary": "#666666",
+    "border": "#e0e0e0",
+    "hover": "#e8f0fe",
+    "active": "#1a73e8"
+  },
+  "background": {
+    "image": "bg.png",
+    "mode": "stretch",
+    "opacity": 1.0
+  },
+  "sidebar": {
+    "width": 200,
+    "background": "sidebar_bg.png",
+    "item_height": 32
+  },
+  "titlebar": {
+    "height": 30,
+    "background": "titlebar_bg.png"
+  },
+  "fonts": {
+    "family": "Microsoft YaHei",
+    "size": 12,
+    "color": "#333333"
+  },
+  "borders": {
+    "radius": 4,
+    "width": 1,
+    "color": "#e0e0e0"
+  },
+  "scrollbar": {
+    "width": 6,
+    "track_color": "#f0f0f0",
+    "thumb_color": "#c0c0c0"
+  }
+}
+```
+
+#### 实现
+- CSS Variables驱动主题切换
+- 皮肤文件存储在 `skins/` 目录
+- 支持在线皮肤仓库下载
+- 皮肤预览功能
+
+---
+
+### 3.6 数据存储模块 (Data Store)
+
+#### 数据库表结构
+```sql
+-- 分组表
+CREATE TABLE groups (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    group_type TEXT NOT NULL,
+    icon TEXT,
+    sort_order INTEGER DEFAULT 0,
+    is_expanded INTEGER DEFAULT 1,
+    is_locked INTEGER DEFAULT 0,
+    password TEXT,
+    created_at INTEGER NOT NULL
+);
+
+-- 快捷方式表
+CREATE TABLE shortcuts (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    target TEXT NOT NULL,
+    icon_path TEXT,
+    icon_cache TEXT,
+    args TEXT,
+    work_dir TEXT,
+    run_type TEXT DEFAULT 'normal',
+    shortcut_type TEXT NOT NULL,
+    group_id TEXT NOT NULL,
+    sort_order INTEGER DEFAULT 0,
+    use_count INTEGER DEFAULT 0,
+    last_used INTEGER,
+    created_at INTEGER NOT NULL,
+    hotkey TEXT,
+    note TEXT,
+    FOREIGN KEY (group_id) REFERENCES groups(id)
+);
+
+-- 热键表
+CREATE TABLE hotkeys (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    key_combination TEXT NOT NULL UNIQUE,
+    action_type TEXT NOT NULL,
+    action_target TEXT,
+    enabled INTEGER DEFAULT 1
+);
+
+-- 计划任务表
+CREATE TABLE scheduled_tasks (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    task_type TEXT NOT NULL,
+    target TEXT NOT NULL,
+    trigger_type TEXT NOT NULL,
+    trigger_config TEXT NOT NULL,
+    enabled INTEGER DEFAULT 1,
+    last_run INTEGER,
+    created_at INTEGER NOT NULL
+);
+
+-- 配置表
+CREATE TABLE config (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+```
+
+---
+
+### 3.7 插件系统 (Plugin System)
+
+#### 插件接口
+```typescript
+interface VStartPlugin {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  icon: string;
+
+  // 生命周期
+  onInit(): Promise<void>;
+  onDestroy(): Promise<void>;
+
+  // 渲染
+  render(): React.ReactNode;
+
+  // 配置
+  getConfig?(): Record<string, any>;
+  setConfig?(config: Record<string, any>): void;
+}
+```
+
+#### 插件注册
+```typescript
+// plugins/weather/index.ts
+export const weatherPlugin: VStartPlugin = {
+  id: 'weather',
+  name: '天气预报',
+  version: '1.0.0',
+  description: '显示当前城市天气',
+  icon: '🌤️',
+
+  async onInit() { /* 初始化 */ },
+  async onDestroy() { /* 清理 */ },
+  render() { return <WeatherWidget />; },
+};
+```
+
+---
+
+## 4. 前端组件架构
+
+```
+src/
+├── App.tsx                    # 应用入口
+├── main.tsx                   # 渲染入口
+├── components/
+│   ├── layout/
+│   │   ├── MainWindow.tsx     # 主窗口容器
+│   │   ├── Sidebar.tsx        # 左侧分组导航
+│   │   ├── ContentArea.tsx    # 右侧内容区
+│   │   ├── TitleBar.tsx       # 自定义标题栏
+│   │   └── StatusBar.tsx      # 底部状态栏
+│   ├── shortcuts/
+│   │   ├── ShortcutGrid.tsx   # 图标网格视图
+│   │   ├── ShortcutList.tsx   # 列表视图
+│   │   ├── ShortcutItem.tsx   # 单个快捷方式
+│   │   ├── ShortcutEditor.tsx # 编辑对话框
+│   │   └── IconPicker.tsx     # 图标选择器
+│   ├── groups/
+│   │   ├── GroupList.tsx      # 分组列表
+│   │   ├── GroupItem.tsx      # 单个分组
+│   │   └── GroupEditor.tsx    # 分组编辑
+│   ├── hotkeys/
+│   │   ├── HotkeyManager.tsx  # 热键管理
+│   │   └── HotkeyRecorder.tsx # 热键录制
+│   ├── plugins/
+│   │   ├── PluginManager.tsx  # 插件管理
+│   │   ├── Weather.tsx        # 天气插件
+│   │   ├── Calendar.tsx       # 日历插件
+│   │   └── Collector.tsx      # 收集面板
+│   ├── settings/
+│   │   ├── SettingsPanel.tsx  # 设置面板
+│   │   ├── SkinSelector.tsx   # 皮肤选择
+│   │   └── GeneralSettings.tsx# 通用设置
+│   └── common/
+│       ├── ContextMenu.tsx    # 右键菜单
+│       ├── Dialog.tsx         # 通用对话框
+│       ├── Tooltip.tsx        # 提示条
+│       └── SearchBar.tsx      # 搜索栏
+├── stores/
+│   ├── shortcutStore.ts       # 快捷方式状态
+│   ├── groupStore.ts          # 分组状态
+│   ├── hotkeyStore.ts         # 热键状态
+│   ├── skinStore.ts           # 皮肤状态
+│   └── configStore.ts         # 配置状态
+├── hooks/
+│   ├── useDragDrop.ts         # 拖拽钩子
+│   ├── useContextMenu.ts      # 右键菜单钩子
+│   ├── useAutoHide.ts         # 自动隐藏钩子
+│   └── useGlobalHotkey.ts     # 全局热键钩子
+├── styles/
+│   ├── variables.scss         # SCSS变量（皮肤驱动）
+│   ├── global.scss            # 全局样式
+│   ├── themes/                # 主题文件
+│   │   ├── classic-blue.scss
+│   │   ├── dark.scss
+│   │   └── qq-style.scss
+│   └── components/            # 组件样式
+│       ├── sidebar.scss
+│       ├── content.scss
+│       └── shortcuts.scss
+└── utils/
+    ├── icon.ts                # 图标工具
+    ├── path.ts                # 路径工具
+    └── format.ts              # 格式化工具
+```
+
+---
+
+## 5. IPC通信设计
+
+### 5.1 命令定义
+
+```rust
+// src-tauri/src/commands/mod.rs
+
+#[tauri::command]
+async fn get_shortcuts(group_id: String) -> Result<Vec<Shortcut>, String>;
+
+#[tauri::command]
+async fn create_shortcut(shortcut: Shortcut) -> Result<Shortcut, String>;
+
+#[tauri::command]
+async fn update_shortcut(id: String, shortcut: Shortcut) -> Result<(), String>;
+
+#[tauri::command]
+async fn delete_shortcut(id: String) -> Result<(), String>;
+
+#[tauri::command]
+async fn launch_shortcut(id: String) -> Result<(), String>;
+
+#[tauri::command]
+async fn get_groups() -> Result<Vec<Group>, String>;
+
+#[tauri::command]
+async fn create_group(group: Group) -> Result<Group, String>;
+
+#[tauri::command]
+async fn update_group(id: String, group: Group) -> Result<(), String>;
+
+#[tauri::command]
+async fn delete_group(id: String) -> Result<(), String>;
+
+#[tauri::command]
+async fn register_hotkey(hotkey: Hotkey) -> Result<(), String>;
+
+#[tauri::command]
+async fn unregister_hotkey(id: String) -> Result<(), String>;
+
+#[tauri::command]
+async fn get_skins() -> Result<Vec<SkinInfo>, String>;
+
+#[tauri::command]
+async fn apply_skin(skin_id: String) -> Result<(), String>;
+
+#[tauri::command]
+async fn dock_window(position: String) -> Result<(), String>;
+
+#[tauri::command]
+async fn set_window_opacity(opacity: f64) -> Result<(), String>;
+
+#[tauri::command]
+async fn extract_icon(path: String) -> Result<String, String>;
+
+#[tauri::command]
+async fn search_shortcuts(query: String) -> Result<Vec<Shortcut>, String>;
+```
+
+---
+
+## 6. 文件结构
+
+```
+GStart/
+├── docs/                          # 文档
+│   ├── 01-requirements.md
+│   ├── 02-design.md
+│   └── 03-plan.md
+├── src-tauri/                     # Tauri后端
+│   ├── Cargo.toml
+│   ├── tauri.conf.json
+│   ├── src/
+│   │   ├── main.rs
+│   │   ├── lib.rs
+│   │   ├── commands/
+│   │   │   ├── mod.rs
+│   │   │   ├── shortcuts.rs
+│   │   │   ├── groups.rs
+│   │   │   ├── hotkeys.rs
+│   │   │   ├── window.rs
+│   │   │   └── skins.rs
+│   │   ├── db/
+│   │   │   ├── mod.rs
+│   │   │   ├── schema.rs
+│   │   │   └── migrations.rs
+│   │   ├── models/
+│   │   │   ├── mod.rs
+│   │   │   ├── shortcut.rs
+│   │   │   ├── group.rs
+│   │   │   ├── hotkey.rs
+│   │   │   └── config.rs
+│   │   ├── services/
+│   │   │   ├── mod.rs
+│   │   │   ├── shortcut_service.rs
+│   │   │   ├── icon_service.rs
+│   │   │   ├── hotkey_service.rs
+│   │   │   └── skin_service.rs
+│   │   └── utils/
+│   │       ├── mod.rs
+│   │       └── icon_extractor.rs
+│   ├── icons/
+│   │   ├── icon.ico
+│   │   └── icon.png
+│   └── resources/
+│       └── default_skins/
+├── src/                           # 前端源码
+│   ├── main.tsx
+│   ├── App.tsx
+│   ├── components/
+│   ├── stores/
+│   ├── hooks/
+│   ├── styles/
+│   └── utils/
+├── public/
+│   └── index.html
+├── package.json
+├── pnpm-lock.yaml
+├── tsconfig.json
+├── vite.config.ts
+└── README.md
+```
+
+---
+
+## 7. 构建和部署
+
+### 7.1 开发环境
+```bash
+# 安装依赖
+pnpm install
+
+# 启动开发服务器
+pnpm tauri dev
+```
+
+### 7.2 生产构建
+```bash
+# 构建应用
+pnpm tauri build
+```
+
+### 7.3 输出
+- Windows: `.msi` / `.exe` 安装包
+- 便携版: 解压即用的文件夹
+
+---
+
+## 8. 实际架构（已实现）
+
+### 8.1 实际文件结构
+
+```
+src/
+├── App.tsx                         # 应用入口，初始化stores和hotkeys
+├── main.tsx                        # React渲染入口
+├── components/
+│   ├── layout/
+│   │   ├── MainWindow.tsx          # 主窗口容器，自动隐藏逻辑
+│   │   ├── GroupPanel.tsx          # 核心面板：分组+快捷方式+菜单+所有弹窗
+│   │   ├── TitleBar.tsx            # 自定义标题栏
+│   │   ├── Sidebar.tsx             # 侧边栏（备用）
+│   │   └── ContentArea.tsx         # 内容区（备用）
+│   ├── shortcuts/
+│   │   └── ShortcutItem.tsx        # 快捷方式项，右键菜单
+│   ├── settings/
+│   │   ├── SkinSelector.tsx        # 皮肤选择器
+│   │   ├── HotkeySettings.tsx      # 热键设置
+│   │   ├── TaskManager.tsx         # 计划任务管理
+│   │   ├── SettingsDialog.tsx      # 通用设置
+│   │   └── AboutDialog.tsx         # 关于对话框
+│   └── plugins/
+│       ├── WeatherWidget.tsx       # 天气小工具
+│       ├── CalendarWidget.tsx      # 日历小工具
+│       ├── NotepadWidget.tsx       # 记事本小工具
+│       ├── CollectorWidget.tsx     # 收集面板
+│       └── LockScreen.tsx          # 程序锁定屏幕
+├── stores/
+│   ├── shortcutStore.ts            # 快捷方式状态管理
+│   ├── groupStore.ts               # 分组状态管理
+│   ├── configStore.ts              # 配置状态管理
+│   ├── hotkeyStore.ts              # 热键状态管理
+│   └── skinStore.ts                # 皮肤状态管理
+├── hooks/
+│   └── useDragDrop.ts              # 拖拽钩子
+└── styles/
+    ├── global.scss                 # 全局样式
+    └── variables.scss              # CSS自定义属性
+
+src-tauri/src/
+├── lib.rs                          # Tauri setup，tray菜单，插件注册
+├── main.rs                         # 入口
+├── commands/
+│   ├── mod.rs                      # 模块导出
+│   ├── shortcuts.rs                # 快捷方式CRUD命令
+│   ├── groups.rs                   # 分组CRUD命令
+│   ├── hotkeys.rs                  # 热键CRUD命令
+│   ├── tasks.rs                    # 计划任务CRUD命令
+│   ├── config.rs                   # 配置读写命令
+│   ├── window.rs                   # 窗口管理命令
+│   └── system.rs                   # 系统命令+导入导出
+├── db/
+│   └── mod.rs                      # SQLite数据库层
+└── models/
+    ├── mod.rs
+    ├── shortcut.rs                 # 快捷方式模型
+    ├── group.rs                    # 分组模型
+    ├── hotkey.rs                   # 热键模型
+    └── task.rs                     # 计划任务模型
+```
+
+### 8.2 IPC命令清单
+
+| 命令 | 模块 | 说明 |
+|------|------|------|
+| `get_shortcuts` | shortcuts | 获取分组下的快捷方式 |
+| `create_shortcut` | shortcuts | 创建快捷方式 |
+| `update_shortcut` | shortcuts | 更新快捷方式 |
+| `delete_shortcut` | shortcuts | 删除快捷方式 |
+| `launch_shortcut` | shortcuts | 启动快捷方式 |
+| `search_shortcuts` | shortcuts | 搜索快捷方式 |
+| `get_groups` | groups | 获取所有分组 |
+| `create_group` | groups | 创建分组 |
+| `update_group` | groups | 更新分组 |
+| `delete_group` | groups | 删除分组 |
+| `get_config` | config | 读取配置 |
+| `set_config` | config | 写入配置 |
+| `get_hotkeys` | hotkeys | 获取所有热键 |
+| `create_hotkey` | hotkeys | 创建热键 |
+| `update_hotkey` | hotkeys | 更新热键 |
+| `delete_hotkey` | hotkeys | 删除热键 |
+| `get_tasks` | tasks | 获取所有计划任务 |
+| `create_task` | tasks | 创建计划任务 |
+| `update_task` | tasks | 更新计划任务 |
+| `delete_task` | tasks | 删除计划任务 |
+| `dock_window` | window | 窗口停靠 |
+| `set_window_opacity` | window | 设置透明度 |
+| `toggle_auto_hide` | window | 切换自动隐藏 |
+| `toggle_always_on_top` | window | 切换置顶 |
+| `system_command` | system | 执行系统命令 |
+| `export_data` | system | 导出所有数据 |
+| `import_data` | system | 导入数据 |

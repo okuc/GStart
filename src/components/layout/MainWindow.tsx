@@ -1,0 +1,268 @@
+import { useEffect, useRef, useState, useCallback } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import TitleBar from "./TitleBar";
+import GroupPanel from "./GroupPanel";
+import { useConfigStore } from "../../stores/configStore";
+import { useGroupStore } from "../../stores/groupStore";
+import { useShortcutStore } from "../../stores/shortcutStore";
+import "./MainWindow.scss";
+
+type Edge = "left" | "right" | "top" | "bottom";
+
+/** 后端一次返回的窗口运行态（全部为物理像素）。 */
+interface WindowState {
+  visible: boolean;
+  cursor_x: number;
+  cursor_y: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  monitor_x: number;
+  monitor_y: number;
+  monitor_width: number;
+  monitor_height: number;
+}
+
+async function fetchWindowState(): Promise<WindowState | null> {
+  try {
+    return await invoke<WindowState>("get_window_state");
+  } catch {
+    return null;
+  }
+}
+
+/** 光标到四条屏幕边的距离，用于「贴边唤起」判定。 */
+function cursorEdgeDistances(s: WindowState) {
+  return {
+    left: s.cursor_x - s.monitor_x,
+    right: s.monitor_x + s.monitor_width - s.cursor_x,
+    top: s.cursor_y - s.monitor_y,
+    bottom: s.monitor_y + s.monitor_height - s.cursor_y,
+  };
+}
+
+export default function MainWindow() {
+  const { dockPosition, autoHide, hideDelay, uiScale } = useConfigStore();
+  const { activeGroupId } = useGroupStore();
+  const { addShortcut, loadShortcuts } = useShortcutStore();
+  const [isVisible, setIsVisible] = useState(true);
+  const [actualEdge, setActualEdge] = useState<Edge>(dockPosition || "right");
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Detect which edge the window is physically closest to
+  const detectNearestEdge = useCallback(async (): Promise<Edge> => {
+    const s = await fetchWindowState();
+    if (!s) return "right";
+    const dL = s.x - s.monitor_x;
+    const dR = s.monitor_x + s.monitor_width - s.x - s.width;
+    const dT = s.y - s.monitor_y;
+    const dB = s.monitor_y + s.monitor_height - s.y - s.height;
+    const min = Math.min(dL, dR, dT, dB);
+    if (min === dL) return "left";
+    if (min === dR) return "right";
+    if (min === dT) return "top";
+    return "bottom";
+  }, []);
+
+  // Keep actualEdge synced with physical window position (always, not just when autoHide)
+  useEffect(() => {
+    const interval = setInterval(async () => {
+      const edge = await detectNearestEdge();
+      setActualEdge(edge);
+    }, 500);
+    return () => clearInterval(interval);
+  }, [detectNearestEdge]);
+
+  // When dock position changes in settings, reset actualEdge and dock
+  useEffect(() => {
+    invoke("dock_window", { position: dockPosition }).catch(() => {});
+    setActualEdge(dockPosition);
+  }, [dockPosition]);
+
+  const showWindow = useCallback(async () => {
+    if (hideTimerRef.current) {
+      clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+    // Disable transition so content snaps into place instantly (no slide animation)
+    const el = document.querySelector('.main-window') as HTMLElement | null;
+    if (el) el.style.transition = 'none';
+
+    // Remove hidden class → content moves to final position without animation
+    setIsVisible(true);
+
+    // Wait for React render to commit, then show native window
+    await new Promise(r => setTimeout(r, 0));
+    requestAnimationFrame(async () => {
+      try {
+        await getCurrentWindow().show();
+        await getCurrentWindow().setFocus();
+      } catch {}
+      // Restore transition for future hide animation
+      if (el) {
+        void el.offsetHeight;
+        el.style.transition = '';
+      }
+    });
+  }, []);
+
+  // Unified auto-hide polling: 一次 IPC 拿全部状态，同时处理「光标离开」与「贴边唤起」。
+  useEffect(() => {
+    if (!autoHide) return;
+
+    let active = true;
+    let cursorInside = true;
+
+    const poll = async () => {
+      while (active) {
+        const s = await fetchWindowState();
+        if (s) {
+          if (s.visible) {
+            const inside =
+              s.cursor_x >= s.x && s.cursor_x <= s.x + s.width &&
+              s.cursor_y >= s.y && s.cursor_y <= s.y + s.height;
+
+            if (inside) {
+              cursorInside = true;
+              if (hideTimerRef.current) {
+                clearTimeout(hideTimerRef.current);
+                hideTimerRef.current = null;
+              }
+            } else if (cursorInside) {
+              cursorInside = false;
+              // 有弹窗/右键菜单时不自动隐藏
+              const hasOverlay = document.querySelector(
+                '.skin-selector-overlay, .hotkey-overlay, .task-overlay, .about-overlay, .edit-overlay, .settings-overlay, .lock-screen, .context-menu',
+              );
+              if (!hasOverlay && !hideTimerRef.current) {
+                // 只有窗口本身贴着屏幕边才自动隐藏，自由摆放的窗口保持常驻
+                const distanceToEdge = Math.min(
+                  s.x - s.monitor_x,
+                  s.monitor_x + s.monitor_width - s.x - s.width,
+                  s.y - s.monitor_y,
+                  s.monitor_y + s.monitor_height - s.y - s.height,
+                );
+                if (distanceToEdge <= 50) {
+                  hideTimerRef.current = setTimeout(async () => {
+                    // 先跑 CSS 滑出动画，再隐藏原生窗口，避免白色 webview 背景透出
+                    setIsVisible(false);
+                    await new Promise((r) => setTimeout(r, 350));
+                    try { await getCurrentWindow().hide(); } catch {}
+                    hideTimerRef.current = null;
+                  }, hideDelay);
+                }
+              }
+            }
+          } else {
+            // 窗口已隐藏：光标贴到停靠边就唤起
+            const d = cursorEdgeDistances(s);
+            const edge = 2;
+            const hit =
+              (actualEdge === "left" && d.left <= edge) ||
+              (actualEdge === "right" && d.right <= edge) ||
+              (actualEdge === "top" && d.top <= edge) ||
+              (actualEdge === "bottom" && d.bottom <= edge);
+            if (hit) {
+              await showWindow();
+              cursorInside = true;
+            }
+          }
+        }
+        await new Promise((r) => setTimeout(r, 150));
+      }
+    };
+    poll();
+    return () => { active = false; };
+  }, [autoHide, actualEdge, showWindow, hideDelay]);
+
+  // Handle native file drop from outside the app
+  useEffect(() => {
+    const setupDragDrop = async () => {
+      const webview = getCurrentWebview();
+      const unlisten = await webview.onDragDropEvent((event) => {
+        if (event.payload.type === "drop") {
+          const paths = event.payload.paths;
+          if (paths.length > 0) {
+            let targetGroupId: string | null = null;
+            const pos = (event.payload as any).position;
+            if (pos) {
+              // Tauri 上报的是物理像素，elementFromPoint 需要 CSS 像素。
+              const ratio = window.devicePixelRatio || 1;
+              const el = document.elementFromPoint(pos.x / ratio, pos.y / ratio);
+              const groupEl = el?.closest("[data-group-id]");
+              if (groupEl) {
+                targetGroupId = groupEl.getAttribute("data-group-id");
+              }
+            }
+            if (!targetGroupId) {
+              targetGroupId = activeGroupId;
+            }
+            if (!targetGroupId) return;
+            for (const filePath of paths) {
+              const name = filePath.replace(/^.*[/\\]/, "").replace(/\.[^.]+$/, "");
+              const ext = filePath.split(".").pop()?.toLowerCase() || "";
+              let shortcutType: "application" | "folder" | "file" = "application";
+              if (["exe", "lnk", "msi", "bat", "cmd", "msc", "pif", "com"].includes(ext)) {
+                shortcutType = "application";
+              } else if (["txt", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "jpg", "jpeg", "png", "gif", "zip", "rar", "7z", "mp3", "mp4", "json", "md", "csv"].includes(ext)) {
+                shortcutType = "file";
+              } else {
+                shortcutType = "folder";
+              }
+              addShortcut({
+                name,
+                target: filePath,
+                shortcutType,
+                groupId: targetGroupId,
+                runType: "normal",
+              }).then(() => {
+                loadShortcuts(targetGroupId!);
+              });
+            }
+          }
+        }
+      });
+      return unlisten;
+    };
+    let unlistenFn: (() => void) | null = null;
+    setupDragDrop().then((fn) => { unlistenFn = fn; });
+    return () => { unlistenFn?.(); };
+  }, [activeGroupId, addShortcut, loadShortcuts]);
+
+  // Sync visibility with window focus
+  useEffect(() => {
+    const unlistenFocus = getCurrentWindow().onFocusChanged(({ payload }) => {
+      if (payload) {
+        setIsVisible(true);
+        if (hideTimerRef.current) {
+          clearTimeout(hideTimerRef.current);
+          hideTimerRef.current = null;
+        }
+      }
+    });
+
+    // Also listen for explicit show-window event from tray menu
+    const unlistenShow = listen("show-window", () => {
+      showWindow();
+    });
+
+    return () => {
+      unlistenFocus.then((fn) => fn());
+      unlistenShow.then((fn) => fn());
+    };
+  }, [showWindow]);
+
+  return (
+    <div
+      className={`main-window dock-${actualEdge} ${isVisible ? "visible" : "hidden"}`}
+      style={{ zoom: uiScale } as React.CSSProperties}
+    >
+      <TitleBar />
+      <GroupPanel />
+    </div>
+  );
+}

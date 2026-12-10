@@ -1,0 +1,291 @@
+mod commands;
+mod crypto;
+mod db;
+mod input_hook;
+mod models;
+mod scheduler;
+
+use db::Database;
+use std::sync::{Arc, Mutex};
+use tauri::{
+    menu::{Menu, MenuItem, PredefinedMenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    Emitter, Manager,
+};
+
+pub struct AppState {
+    pub db: Arc<Mutex<Database>>,
+}
+
+/// 单实例检测（Windows 命名互斥体）
+/// 如果另一个实例已在运行，则聚焦其窗口并退出当前进程。
+fn enforce_single_instance() {
+    #[cfg(target_os = "windows")]
+    {
+        // 直接 FFI 声明（避免 windows-sys 多版本冲突）
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn CreateMutexW(
+                lpMutexAttributes: *const std::ffi::c_void,
+                bInitialOwner: i32,
+                lpName: *const u16,
+            ) -> isize;
+            fn CloseHandle(hObject: isize) -> i32;
+            fn GetLastError() -> u32;
+        }
+        #[link(name = "user32")]
+        extern "system" {
+            fn FindWindowW(lpClassName: *const u16, lpWindowName: *const u16) -> isize;
+            fn ShowWindow(hWnd: isize, nCmdShow: i32) -> i32;
+            fn SetForegroundWindow(hWnd: isize) -> i32;
+        }
+
+        const ERROR_ALREADY_EXISTS: u32 = 183;
+        const SW_RESTORE: i32 = 9;
+
+        // 全局命名互斥体，跨所有用户会话唯一
+        let mutex_name: Vec<u16> = "Global\\GStart-SingleInstance"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let mutex = unsafe { CreateMutexW(std::ptr::null(), 0, mutex_name.as_ptr()) };
+        if mutex == 0 {
+            return; // 互斥体创建失败，不阻塞启动
+        }
+        if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+            unsafe { CloseHandle(mutex) };
+
+            // 按窗口标题查找（tauri.conf.json 中 window title = "极速启动"）
+            let title: Vec<u16> = "极速启动\0".encode_utf16().collect();
+            let hwnd = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };
+            if hwnd != 0 {
+                unsafe {
+                    ShowWindow(hwnd, SW_RESTORE);
+                    SetForegroundWindow(hwnd);
+                }
+            }
+            std::process::exit(0);
+        }
+        // 不关闭 mutex handle —— 进程退出时 OS 自动回收
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        // macOS / Linux 暂不处理（可通过 pid 文件等方式）
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    // 单实例检测：必须在所有 Tauri 初始化之前执行
+    enforce_single_instance();
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .setup(|app| {
+            // 初始化数据库 - 存放在exe同目录，方便做成绿色软件
+            let exe_path = std::env::current_exe().expect("Failed to get exe path");
+            let app_dir = exe_path.parent().expect("Failed to get exe directory");
+            let data_dir = app_dir.join("data");
+            std::fs::create_dir_all(&data_dir).expect("Failed to create data dir");
+
+            let db_path = data_dir.join("gstart.db");
+
+            // 上次选择“恢复备份”时留下的文件，在打开数据库前替换
+            let pending = data_dir.join("restore-pending.db");
+            if pending.is_file() {
+                let _ = std::fs::copy(&pending, &db_path);
+                let _ = std::fs::remove_file(&pending);
+            }
+
+            let db = Database::open(&db_path).expect("Failed to open database");
+            crate::commands::system::auto_backup_on_start(&db);
+            let db = Arc::new(Mutex::new(db));
+
+            app.manage(AppState {
+                db: db.clone(),
+            });
+
+            // 启动任务调度器
+            let sched = scheduler::Scheduler::new(db);
+            sched.start();
+
+            // 初始化鼠标钩子
+            input_hook::init(app.handle().clone());
+
+            // 创建托盘菜单
+            let show_item = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
+            let hide_item = MenuItem::with_id(app, "hide", "隐藏主窗口", true, None::<&str>)?;
+            let separator1 = PredefinedMenuItem::separator(app)?;
+            let settings_item = MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?;
+            let skin_item = MenuItem::with_id(app, "skin", "皮肤管理", true, None::<&str>)?;
+            let hotkey_item = MenuItem::with_id(app, "hotkey", "热键设置", true, None::<&str>)?;
+            let plugin_item = MenuItem::with_id(app, "plugin", "插件管理", true, None::<&str>)?;
+            let separator2 = PredefinedMenuItem::separator(app)?;
+            let about_item = MenuItem::with_id(app, "about", "关于", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+
+            let menu = Menu::with_items(
+                app,
+                &[
+                    &show_item,
+                    &hide_item,
+                    &separator1,
+                    &settings_item,
+                    &skin_item,
+                    &hotkey_item,
+                    &plugin_item,
+                    &separator2,
+                    &about_item,
+                    &quit_item,
+                ],
+            )?;
+
+            // 创建托盘图标（id 固定为 main，供 set_tray_visible 定位）
+            let _tray = TrayIconBuilder::with_id("main")
+                .icon(app.default_window_icon().unwrap().clone())
+                .menu(&menu)
+                .tooltip("极速启动 - GStart")
+                .on_tray_icon_event(|tray, event| {
+                    match event {
+                        TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
+                        } => {
+                            // 左键点击显示/隐藏主窗口
+                            let app = tray.app_handle();
+                            if let Some(window) = app.get_webview_window("main") {
+                                if window.is_visible().unwrap_or(false) {
+                                    let _ = window.hide();
+                                } else {
+                                    let _ = window.show();
+                                    let _ = window.set_focus();
+                                    // 通知前端把滑出的内容复位，否则会看到空白窗口
+                                    let _ = window.emit("show-window", ());
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                })
+                .on_menu_event(|app, event| {
+                    match event.id.as_ref() {
+                        "show" => {
+                            if let Some(window) = app.get_webview_window("main") {
+                                let _ = window.show();
+                                let _ = window.set_focus();
+                                let _ = window.emit("show-window", ());
+                            }
+                        }
+                        "hide" => {
+                            if let Some(window) = app.get_webview_window("main") {
+                                let _ = window.hide();
+                            }
+                        }
+                        "settings" | "skin" | "hotkey" | "plugin" | "about" => {
+                            if let Some(window) = app.get_webview_window("main") {
+                                let _ = window.show();
+                                let _ = window.set_focus();
+                                let _ = window.emit("open-dialog", event.id.as_ref());
+                            }
+                        }
+                        "quit" => {
+                            input_hook::shutdown();
+                            app.exit(0);
+                        }
+                        _ => {}
+                    }
+                })
+                .build(app)?;
+
+            // 按配置决定是否显示托盘图标（关闭后仍可用热键唤出窗口）
+            let tray_visible = {
+                let state = app.state::<AppState>();
+                let db = state.db.lock().map_err(|e| e.to_string())?;
+                db.get_config("showInTray")
+                    .ok()
+                    .flatten()
+                    .map(|v| v != "false")
+                    .unwrap_or(true)
+            };
+            let _ = _tray.set_visible(tray_visible);
+
+            Ok(())
+        })
+        // 关闭按钮 = 收进托盘，而不是退出进程（托盘菜单里的“退出”才是真退出）。
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::shortcuts::get_shortcuts,
+            commands::shortcuts::create_shortcut,
+            commands::shortcuts::update_shortcut,
+            commands::shortcuts::delete_shortcut,
+            commands::shortcuts::launch_shortcut,
+            commands::shortcuts::search_shortcuts,
+            commands::shortcuts::get_all_shortcuts,
+            commands::icons::extract_icon,
+            commands::icons::count_file_icons,
+            commands::icons::extract_file_icon,
+            commands::favicon::fetch_favicon,
+            commands::importer::get_scan_roots,
+            commands::importer::scan_shortcut_source,
+            commands::importer::scan_shortcut_folder,
+            commands::login::open_login_window,
+            commands::login::launch_login_shortcut,
+            commands::groups::get_groups,
+            commands::groups::create_group,
+            commands::groups::update_group,
+            commands::groups::delete_group,
+            commands::config::get_config,
+            commands::config::set_config,
+            commands::hotkeys::get_hotkeys,
+            commands::hotkeys::create_hotkey,
+            commands::hotkeys::update_hotkey,
+            commands::hotkeys::delete_hotkey,
+            commands::hotkeys::register_mouse_hotkey,
+            commands::hotkeys::unregister_mouse_hotkey,
+            commands::tasks::get_tasks,
+            commands::tasks::create_task,
+            commands::tasks::update_task,
+            commands::tasks::delete_task,
+            commands::window::get_cursor_position,
+            commands::window::get_window_state,
+            commands::window::dock_window,
+            commands::window::set_window_opacity,
+            commands::window::toggle_auto_hide,
+            commands::window::toggle_always_on_top,
+            commands::system::system_command,
+            commands::system::exit_app,
+            commands::system::set_tray_visible,
+            commands::system::backup_now,
+            commands::system::list_backups,
+            commands::system::restore_backup,
+            commands::system::set_autostart,
+            commands::system::get_autostart,
+            commands::system::export_data,
+            commands::system::import_data,
+            commands::skins::list_skin_packs,
+            commands::skins::save_skin_pack,
+            commands::skins::import_skin_pack,
+            commands::skins::download_skin_pack,
+            commands::skins::delete_skin_pack,
+            commands::skins::export_skin_text,
+            commands::skins::skin_pack_version,
+            commands::update::check_update,
+            commands::update::app_version,
+            commands::tabs::get_tabs,
+            commands::tabs::create_tab,
+            commands::tabs::update_tab,
+            commands::tabs::delete_tab,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

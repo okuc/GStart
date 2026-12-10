@@ -1,0 +1,15 @@
+pub mod config;
+pub mod favicon;
+pub mod groups;
+pub mod hotkeys;
+pub mod http;
+pub mod icons;
+pub mod importer;
+pub mod login;
+pub mod shortcuts;
+pub mod skins;
+pub mod system;
+pub mod tabs;
+pub mod update;
+pub mod tasks;
+pub mod window;

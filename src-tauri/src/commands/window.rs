@@ -1,20 +1,5 @@
 use tauri::Manager;
 
-#[tauri::command]
-pub fn get_cursor_position() -> Result<(i32, i32), String> {
-    use windows_sys::Win32::Foundation::POINT;
-    use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
-
-    unsafe {
-        let mut point = POINT { x: 0, y: 0 };
-        if GetCursorPos(&mut point) != 0 {
-            Ok((point.x, point.y))
-        } else {
-            Err("Failed to get cursor position".to_string())
-        }
-    }
-}
-
 /// 自动隐藏轮询需要的全部状态，一次 IPC 拿全。
 /// 原来前端每 150ms 要发 4 次 invoke（isVisible / 光标 / 窗口位置 / 窗口尺寸），
 /// 再叠加 500ms 一次的显示器查询，改成单次调用后 IPC 次数下降约 7 倍。
@@ -207,15 +192,6 @@ pub fn set_window_opacity(
             // 其他平台暂用前端 CSS 透明度近似实现。
         }
     }
-    Ok(())
-}
-
-#[tauri::command]
-pub fn toggle_auto_hide(
-    _app: tauri::AppHandle,
-    _enabled: bool,
-) -> Result<(), String> {
-    // Auto-hide is handled on the frontend side
     Ok(())
 }
 

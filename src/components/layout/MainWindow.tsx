@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import TitleBar from "./TitleBar";
 import GroupPanel from "./GroupPanel";
+import ToastHost from "../common/ToastHost";
 import { useConfigStore } from "../../stores/configStore";
 import { useGroupStore } from "../../stores/groupStore";
 import { useShortcutStore } from "../../stores/shortcutStore";
@@ -263,6 +264,7 @@ export default function MainWindow() {
     >
       <TitleBar />
       <GroupPanel />
+      <ToastHost />
     </div>
   );
 }

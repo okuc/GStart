@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { notifyError } from "../lib/toast";
 import { invoke } from "@tauri-apps/api/core";
 
 interface ConfigState {
@@ -52,6 +53,8 @@ async function saveConfigValue(key: string, value: string): Promise<void> {
     await invoke("set_config", { key, value });
   } catch (err) {
     console.error(`Failed to save config ${key}:`, err);
+    // 统一出口：任何设置项没存进去都在这里提示，避免「改了设置重启就还原」的困惑
+    notifyError(err, "设置未能保存，重启后可能还原");
   }
 }
 
@@ -196,6 +199,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
       await invoke("set_tray_visible", { enabled });
     } catch (err) {
       console.error("Failed to toggle tray icon:", err);
+      notifyError(err, "托盘图标切换失败");
     }
   },
 

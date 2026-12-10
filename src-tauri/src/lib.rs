@@ -17,6 +17,47 @@ pub struct AppState {
     pub db: Arc<Mutex<Database>>,
 }
 
+/// 启动阶段的致命错误：先写日志，再弹系统对话框，最后退出。
+///
+/// 原先这几步用的是 `expect`，一旦失败进程会直接消失：
+/// 装到 `Program Files` 等只读目录（`data/` 建不出来）、或 `gstart.db` 被占用/损坏，
+/// 用户看到的只是"双击没反应"，无从判断原因。日志落在 `%TEMP%\gstart-startup-error.log`。
+fn startup_fatal(what: &str, detail: &str) -> ! {
+    let msg = format!("{what}\n\n{detail}");
+    // 弹窗可能被用户直接关掉，先留一份可追溯的记录
+    let log = std::env::temp_dir().join("gstart-startup-error.log");
+    let _ = std::fs::write(&log, format!("{msg}\n"));
+
+    #[cfg(target_os = "windows")]
+    {
+        const MB_OK: u32 = 0x0000_0000;
+        const MB_ICONERROR: u32 = 0x0000_0010;
+        // 与 enforce_single_instance 一致：直接 FFI 声明，避免 windows-sys 多版本冲突
+        #[link(name = "user32")]
+        extern "system" {
+            fn MessageBoxW(
+                hwnd: *mut std::ffi::c_void,
+                text: *const u16,
+                caption: *const u16,
+                utype: u32,
+            ) -> i32;
+        }
+        let to_wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let text = to_wide(&format!("{msg}\n\n日志：{}", log.display()));
+        let caption = to_wide("GStart 启动失败");
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                text.as_ptr(),
+                caption.as_ptr(),
+                MB_OK | MB_ICONERROR,
+            );
+        }
+    }
+
+    std::process::exit(1);
+}
+
 /// 单实例检测（Windows 命名互斥体）
 /// 如果另一个实例已在运行，则聚焦其窗口并退出当前进程。
 fn enforce_single_instance() {
@@ -87,10 +128,21 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             // 初始化数据库 - 存放在exe同目录，方便做成绿色软件
-            let exe_path = std::env::current_exe().expect("Failed to get exe path");
-            let app_dir = exe_path.parent().expect("Failed to get exe directory");
+            let exe_path = std::env::current_exe()
+                .unwrap_or_else(|e| startup_fatal("无法获取程序自身路径。", &e.to_string()));
+            let app_dir = exe_path
+                .parent()
+                .unwrap_or_else(|| startup_fatal("无法定位程序所在目录。", "路径异常"));
             let data_dir = app_dir.join("data");
-            std::fs::create_dir_all(&data_dir).expect("Failed to create data dir");
+            std::fs::create_dir_all(&data_dir).unwrap_or_else(|e| {
+                startup_fatal(
+                    &format!("无法创建数据目录：\n{}", data_dir.display()),
+                    &format!(
+                        "{e}\n\n若程序安装在 Program Files 等受保护目录，\
+                         请把它放到有写权限的目录（便携使用），或以管理员身份运行。"
+                    ),
+                )
+            });
 
             let db_path = data_dir.join("gstart.db");
 
@@ -101,7 +153,12 @@ pub fn run() {
                 let _ = std::fs::remove_file(&pending);
             }
 
-            let db = Database::open(&db_path).expect("Failed to open database");
+            let db = Database::open(&db_path).unwrap_or_else(|e| {
+                startup_fatal(
+                    &format!("无法打开数据库：\n{}", db_path.display()),
+                    &format!("{e}\n\n若该文件已损坏，可从 data/backups/ 中的快照恢复。"),
+                )
+            });
             crate::commands::system::auto_backup_on_start(&db);
             let db = Arc::new(Mutex::new(db));
 

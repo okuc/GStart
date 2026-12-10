@@ -56,7 +56,7 @@
 | 13 | ✅ 完成 | 网络连通边沿触发（可配探测地址）、仅日期触发（含每年重复） |
 | 14 | ✅ 完成 | 独立登录窗口 + 注入填充脚本；密码 DPAPI 加密落库 |
 | 15 | ✅ 完成 | manifest 版本比对（逐段数字）、关于页检查更新、清单地址可配 |
-| 16 | ✅ 完成 | 需求文档 2.2.4 / 2.6.3-2.6.4 / 2.8.2、README、本清单已同步；版本统一 1.3.0；`pnpm build` 通过、`pnpm test` 141 用例通过、`cargo test --offline` 全量 63 通过 |
+| 16 | ✅ 完成 | 需求文档 2.2.4 / 2.6.3-2.6.4 / 2.8.2、README、本清单已同步；版本统一 1.3.0；`pnpm build` 通过、`pnpm test` 141 用例通过、`cargo test --offline` 全量 66 通过 |
 
 ### 五、验证记录
 
@@ -66,7 +66,7 @@
 | 计划任务 | `cargo test --offline scheduler` | 5 passed |
 | 快速登录 | `cargo test --offline login` | 4 passed（前端 6 passed） |
 | 更新检查 | `cargo test --offline update` | 8 passed（含 update 4 项） |
-| 后端全量 | `cargo test --offline` | **63 passed / 0 failed / 3 ignored**（21s，交付后完整复跑） |
+| 后端全量 | `cargo test --offline` | **66 passed / 0 failed / 3 ignored**（21s，交付后完整复跑） |
 | 前端构建 | `pnpm build` | 通过（102 模块，无警告） |
 | 前端全量 | `pnpm test` | 13 文件 / 141 用例通过 |
 

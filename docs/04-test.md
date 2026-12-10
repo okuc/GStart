@@ -227,7 +227,7 @@ pnpm test:coverage
 | 范围 | 命令 | 规模 | 结果 |
 |------|------|------|------|
 | 前端单元/组件 | `pnpm test` | 13 个文件 / **141** 用例 | 全通过 |
-| 后端单元 | `cargo test --offline` | **63** passed / 3 ignored | 全通过 |
+| 后端单元 | `cargo test --offline` | **66** passed / 3 ignored | 全通过 |
 | 前端构建 | `pnpm build` | 102 模块 | 通过，无警告 |
 | 可执行产物 | `cargo build --offline` | — | 成功（`target/debug/gstart.exe`） |
 

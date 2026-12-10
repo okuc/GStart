@@ -1,0 +1,57 @@
+.toast-host {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 100000;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-end;
+  // 容器本身不拦截鼠标，只有单条提示可点
+  pointer-events: none;
+  max-width: calc(100% - 24px);
+}
+
+.toast-item {
+  pointer-events: auto;
+  box-sizing: border-box;
+  max-width: 260px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  border-left: 3px solid var(--accent, #4a90d9);
+  background: var(--bg, #fff);
+  color: var(--text, #333);
+  font-size: 12px;
+  line-height: 1.5;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+  word-break: break-all;
+  animation: toast-in 0.18s ease-out;
+
+  &:hover {
+    background: var(--hover, #e8f0fe);
+  }
+
+  &.toast-error {
+    border-left-color: #d9534f;
+  }
+
+  &.toast-success {
+    border-left-color: #3aa76d;
+  }
+
+  &.toast-info {
+    border-left-color: var(--accent, #4a90d9);
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
+import { notifyError } from "../lib/toast";
 
 export interface Shortcut {
   id: string;
@@ -93,6 +94,7 @@ export const useShortcutStore = create<ShortcutState>((set, get) => ({
       set((state) => ({ shortcuts: [...state.shortcuts, shortcut] }));
     } catch (err) {
       console.error("Failed to add shortcut:", err);
+      notifyError(err, "添加快捷方式失败");
     }
   },
 
@@ -110,6 +112,7 @@ export const useShortcutStore = create<ShortcutState>((set, get) => ({
       }));
     } catch (err) {
       console.error("Failed to update shortcut:", err);
+      notifyError(err, "保存快捷方式失败");
     }
   },
 
@@ -122,12 +125,15 @@ export const useShortcutStore = create<ShortcutState>((set, get) => ({
       }));
     } catch (err) {
       console.error("Failed to delete shortcut:", err);
+      notifyError(err, "删除快捷方式失败");
     }
   },
 
   deleteShortcuts: async (ids) => {
     const removing = new Set(ids);
+    // 两处都要快照：原先只回滚 shortcuts，搜索结果里会残留已删条目
     const prev = get().shortcuts;
+    const prevSearch = get().searchResults;
     set((state) => ({
       shortcuts: state.shortcuts.filter((s) => !removing.has(s.id)),
       searchResults: state.searchResults.filter((s) => !removing.has(s.id)),
@@ -136,7 +142,8 @@ export const useShortcutStore = create<ShortcutState>((set, get) => ({
       await Promise.all(ids.map((id) => invoke("delete_shortcut", { id })));
     } catch (err) {
       console.error("Failed to delete shortcuts:", err);
-      set({ shortcuts: prev });
+      set({ shortcuts: prev, searchResults: prevSearch });
+      notifyError(err, `批量删除失败（已还原 ${ids.length} 项）`);
     }
   },
 
@@ -160,6 +167,7 @@ export const useShortcutStore = create<ShortcutState>((set, get) => ({
       }));
     } catch (err) {
       console.error("Failed to launch shortcut:", err);
+      notifyError(err, "启动失败");
     }
   },
 

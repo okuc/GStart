@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { notifyError } from "../lib/toast";
 import { invoke } from "@tauri-apps/api/core";
 
 export interface Group {
@@ -77,6 +78,7 @@ export const useGroupStore = create<GroupState>((set, get) => ({
       }));
     } catch (err) {
       console.error("Failed to add group:", err);
+      notifyError(err, "创建分组失败");
     }
   },
 
@@ -91,6 +93,7 @@ export const useGroupStore = create<GroupState>((set, get) => ({
       }));
     } catch (err) {
       console.error("Failed to update group:", err);
+      notifyError(err, "保存分组失败");
     }
   },
 
@@ -109,6 +112,7 @@ export const useGroupStore = create<GroupState>((set, get) => ({
       });
     } catch (err) {
       console.error("Failed to delete group:", err);
+      notifyError(err, "删除分组失败");
     }
   },
 
@@ -131,6 +135,7 @@ export const useGroupStore = create<GroupState>((set, get) => ({
       await Promise.all(updates);
     } catch (err) {
       console.error("Failed to reorder groups:", err);
+      notifyError(err, "分组排序未能保存（已还原）");
       set({ groups: prevGroups });
     }
   },

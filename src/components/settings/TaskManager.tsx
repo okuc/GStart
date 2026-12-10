@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import "./TaskManager.scss";
+import { notifyError } from "../../lib/toast";
 
 interface ScheduledTask {
   id: string;
@@ -161,14 +162,19 @@ export default function TaskManager({ onClose }: Props) {
         setTasks([...tasks, task]);
       }
       resetForm();
-    } catch {}
+    } catch (err) {
+      // 关键：失败时不要 resetForm，否则用户以为保存成功、填的内容也一并丢了
+      notifyError(err, "计划任务保存失败");
+    }
   };
 
   const handleDelete = async (id: string) => {
     try {
       await invoke("delete_task", { id });
       setTasks(tasks.filter((t) => t.id !== id));
-    } catch {}
+    } catch (err) {
+      notifyError(err, "删除计划任务失败");
+    }
   };
 
   const handleToggle = async (task: ScheduledTask) => {
@@ -176,7 +182,9 @@ export default function TaskManager({ onClose }: Props) {
       const updated = { ...task, enabled: !task.enabled };
       await invoke("update_task", { id: task.id, task: updated });
       setTasks(tasks.map((t) => (t.id === task.id ? updated : t)));
-    } catch {}
+    } catch (err) {
+      notifyError(err, "切换任务状态失败");
+    }
   };
 
   const typeLabels: Record<string, string> = {

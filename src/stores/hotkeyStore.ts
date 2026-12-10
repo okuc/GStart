@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { notifyError, toast } from "../lib/toast";
 import { invoke } from "@tauri-apps/api/core";
 import { register, unregister, isRegistered } from "@tauri-apps/plugin-global-shortcut";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -118,11 +119,17 @@ export const useHotkeyStore = create<HotkeyState>((set, get) => ({
             await register(hotkey.keyCombination, () => executeAction(hotkey));
           } catch (err) {
             console.error("Failed to register hotkey:", err);
+            // 条目已经入库，但系统层面没占住这个组合：如实说明，别让用户以为已生效
+            toast(
+              `热键 ${hotkey.keyCombination} 注册失败，可能被其它程序占用。已保存，但暂不生效。`,
+              "error",
+            );
           }
         }
       }
     } catch (err) {
       console.error("Failed to add hotkey:", err);
+      notifyError(err, "添加热键失败");
     }
   },
 
@@ -149,6 +156,10 @@ export const useHotkeyStore = create<HotkeyState>((set, get) => ({
             await register(updated.keyCombination, () => executeAction(updated));
           } catch (err) {
             console.error("Failed to register hotkey:", err);
+            toast(
+              `热键 ${updated.keyCombination} 注册失败，可能被其它程序占用。已保存，但暂不生效。`,
+              "error",
+            );
           }
         }
       }
@@ -157,6 +168,7 @@ export const useHotkeyStore = create<HotkeyState>((set, get) => ({
       }));
     } catch (err) {
       console.error("Failed to update hotkey:", err);
+      notifyError(err, "更新热键失败");
     }
   },
 
@@ -178,6 +190,7 @@ export const useHotkeyStore = create<HotkeyState>((set, get) => ({
       }));
     } catch (err) {
       console.error("Failed to delete hotkey:", err);
+      notifyError(err, "删除热键失败");
     }
   },
 

@@ -28,19 +28,19 @@ describe("ShortcutItem", () => {
 
   it("显示应用类型图标", () => {
     render(<ShortcutItem shortcut={mockShortcut} />);
-    expect(screen.getByText("💻")).toBeInTheDocument();
+    expect(document.querySelector('[data-icon="monitor"]')).toBeInTheDocument();
   });
 
   it("显示文件夹类型图标", () => {
     const folder = { ...mockShortcut, shortcutType: "folder" as const };
     render(<ShortcutItem shortcut={folder} />);
-    expect(screen.getByText("📁")).toBeInTheDocument();
+    expect(document.querySelector('[data-icon="folder"]')).toBeInTheDocument();
   });
 
   it("显示URL类型图标", () => {
     const url = { ...mockShortcut, shortcutType: "url" as const };
     render(<ShortcutItem shortcut={url} />);
-    expect(screen.getByText("🌐")).toBeInTheDocument();
+    expect(document.querySelector('[data-icon="globe"]')).toBeInTheDocument();
   });
 
   it("右键显示上下文菜单", () => {

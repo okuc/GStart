@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import "./InputDialog.scss";
+import Icon from "./Icon";
 
 interface Props {
   title: string;
@@ -45,7 +46,7 @@ export default function InputDialog({ title, label, defaultValue = "", placehold
       <div className="input-dialog">
         <div className="input-dialog-header">
           <span>{title}</span>
-          <button className="input-dialog-close" onClick={onCancel}>✕</button>
+          <button className="input-dialog-close" onClick={onCancel}><Icon name="x" size={13} /></button>
         </div>
         <div className="input-dialog-body">
           {label && <label className="input-dialog-label">{label}</label>}

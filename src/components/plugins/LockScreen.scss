@@ -23,7 +23,11 @@
   box-shadow: 0 8px 40px rgba(0, 0, 0, 0.4);
 
   .lock-icon {
-    font-size: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-secondary, #666);
+    opacity: 0.75;
     margin-bottom: 16px;
   }
 

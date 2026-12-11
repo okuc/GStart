@@ -3,6 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openDialog } from "../../lib/dialogBus";
 import { useConfigStore } from "../../stores/configStore";
 import { useShortcutStore, Shortcut } from "../../stores/shortcutStore";
+import Icon from "../common/Icon";
 import "./TitleBar.scss";
 
 /**
@@ -90,7 +91,7 @@ export default function TitleBar() {
   return (
     <div className="titlebar" onMouseDown={handleMouseDown}>
       <div className="titlebar-title">
-        <span className="titlebar-icon">⚡</span>
+        <span className="titlebar-icon"><Icon name="zap" size={15} /></span>
         <span className="titlebar-text">极速启动</span>
       </div>
 
@@ -113,7 +114,20 @@ export default function TitleBar() {
                 className="search-result-item"
                 onClick={() => handleSearchResultClick(sc)}
               >
-                <span className="result-icon">{sc.shortcutType === 'url' ? '🌐' : sc.shortcutType === 'folder' ? '📁' : sc.shortcutType === 'application' ? '📄' : '📎'}</span>
+                <span className="result-icon">
+                  <Icon
+                    name={
+                      sc.shortcutType === "url"
+                        ? "globe"
+                        : sc.shortcutType === "folder"
+                          ? "folder"
+                          : sc.shortcutType === "application"
+                            ? "monitor"
+                            : "file"
+                    }
+                    size={14}
+                  />
+                </span>
                 <span className="result-name">{sc.name}</span>
                 <span className="result-type">{sc.shortcutType === 'application' ? '程序' : sc.shortcutType === 'folder' ? '文件夹' : sc.shortcutType === 'url' ? '网址' : '文件'}</span>
               </div>
@@ -133,21 +147,21 @@ export default function TitleBar() {
           title="最小化"
           onClick={() => getCurrentWindow().minimize()}
         >
-          ─
+          <Icon name="minus" size={13} />
         </button>
         <button
           className="titlebar-btn"
           title="设置"
           onClick={handleSettings}
         >
-          ⚙
+          <Icon name="settings" size={13} />
         </button>
         <button
           className="titlebar-btn close"
           title="关闭"
           onClick={() => getCurrentWindow().hide()}
         >
-          ✕
+          <Icon name="x" size={13} />
         </button>
       </div>
 

@@ -42,14 +42,19 @@
     flex: 0 0 auto;
     padding: 4px 6px 3px;
 
-    .tab-icon {
-      font-size: 12px;
+    .tab-icon svg {
+      width: 17px;
+      height: 17px;
     }
   }
 }
 
 .tab-icon {
-  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--titlebar-text, #ffffff);
+  line-height: 1;
 }
 
 .tab-name {
@@ -103,6 +108,9 @@
 .view-btn {
   width: 22px;
   height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border: none;
   background: var(--bg-primary, #ffffff);
   color: var(--text-secondary, #666666);
@@ -124,6 +132,9 @@
 }
 
 .add-group-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   padding: 2px 6px;
   border: 1px solid var(--primary-color, #4a90d9);
   background: var(--primary-color, #4a90d9);
@@ -148,9 +159,10 @@
 }
 
 .empty-icon {
-  font-size: 36px;
+  display: flex;
+  color: var(--text-secondary, #666666);
   margin-bottom: 8px;
-  opacity: 0.5;
+  opacity: 0.45;
 }
 
 .empty-text {
@@ -159,6 +171,9 @@
 }
 
 .empty-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   padding: 4px 12px;
   border: 1px dashed var(--border-color, #ccc);
   background: transparent;
@@ -204,10 +219,12 @@
 }
 
 .group-arrow {
-  font-size: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   color: var(--text-secondary, #666666);
-  width: 10px;
-  text-align: center;
+  width: 12px;
+  flex-shrink: 0;
 }
 
 .group-name {
@@ -404,6 +421,9 @@
 }
 
 .group-locked {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   padding: 12px 24px;
   font-size: 11px;
   color: var(--text-secondary, #888);

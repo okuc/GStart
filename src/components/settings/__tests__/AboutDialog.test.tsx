@@ -38,7 +38,7 @@ describe("AboutDialog", () => {
 
   it("关闭按钮调用onClose", () => {
     render(<AboutDialog onClose={onClose} />);
-    fireEvent.click(screen.getByText("✕"));
+    fireEvent.click(screen.getByLabelText("关闭"));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

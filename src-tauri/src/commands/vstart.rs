@@ -737,22 +737,26 @@ fn unique_tab_type(name: &str, taken: &mut std::collections::HashSet<String>) ->
 }
 
 /// VStart 的 `index.vsi` 图标标签 → 标签页图标（它自带的图标名，如 `Laptop`/`Orange`）
+/// 把 VStart 的图标标签映射成本软件的图标名。
+///
+/// 返回 `i:<name>` 形式，对应前端 `components/common/Icon.tsx` 里的内置线性图标。
+/// 早期版本这里返回 emoji，界面上会混进彩色卡通图标，现已统一为线性图标。
 fn tab_icon_for(tag: &str) -> String {
     let lower = tag.to_lowercase();
-    let emoji = if lower.contains("laptop") || tag.contains("电脑") {
-        "💻"
+    let name = if lower.contains("laptop") || tag.contains("电脑") {
+        "monitor"
     } else if lower.contains("home") || tag.contains("文件") {
-        "📁"
+        "folder"
     } else if lower.contains("orange") {
-        "🍊"
+        "star"
     } else if tag.contains("网") {
-        "🌐"
+        "globe"
     } else if tag.contains("软") {
-        "📦"
+        "package"
     } else {
-        "📌"
+        "pin"
     };
-    emoji.to_string()
+    format!("i:{name}")
 }
 
 /// 把预览结果转成待写入的记录（纯函数，不碰数据库，便于直接验证）。
@@ -1275,10 +1279,11 @@ mod tests {
         let existing = ExistingState::default();
         let plan = build_plan(&preview, None, true, &existing, 1000);
 
+        // 图标存 `i:<name>`，对应前端内置线性图标；不能再产出 emoji
         let app_tab = plan.tabs.iter().find(|t| t.name == "我的程序").unwrap();
-        assert_eq!(app_tab.icon, "💻");
+        assert_eq!(app_tab.icon, "i:monitor");
         let url_tab = plan.tabs.iter().find(|t| t.name == "网址").unwrap();
-        assert_eq!(url_tab.icon, "📁");
+        assert_eq!(url_tab.icon, "i:folder");
 
         // 分组必须挂在各自标签页的 type 下，否则界面上会被过滤掉
         let names: Vec<&str> = plan.groups.iter().map(|g| g.name.as_str()).collect();

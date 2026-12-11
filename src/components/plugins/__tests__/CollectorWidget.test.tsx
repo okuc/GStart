@@ -47,7 +47,7 @@ describe("CollectorWidget", () => {
 
   it("关闭按钮调用onClose", () => {
     render(<CollectorWidget onClose={onClose} />);
-    fireEvent.click(screen.getByText("✕"));
+    fireEvent.click(screen.getByLabelText("关闭"));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

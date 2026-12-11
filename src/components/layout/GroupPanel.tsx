@@ -14,6 +14,8 @@ import ImportDialog from "../shortcuts/ImportDialog";
 import VStartImportDialog from "../shortcuts/VStartImportDialog";
 import GroupPasswordDialog from "./GroupPasswordDialog";
 import InputDialog from "../common/InputDialog";
+import Icon, { iconName } from "../common/Icon";
+import TabIconPicker from "../common/TabIconPicker";
 import { onOpenDialog } from "../../lib/dialogBus";
 import { notifyError, toast } from "../../lib/toast";
 import SkinSelector from "../settings/SkinSelector";
@@ -420,12 +422,12 @@ export default function GroupPanel() {
             onContextMenu={(e) => handleTabContextMenu(e, tab.id)}
             title={tab.name}
           >
-            <span className="tab-icon">{tab.icon}</span>
+            <span className="tab-icon"><Icon name={iconName(tab.icon)} size={tabViewMode === "icon" ? 20 : 16} /></span>
             {tabViewMode === "text" && <span className="tab-name">{tab.name}</span>}
           </div>
         ))}
         <div className={`tab-item tab-add ${tabViewMode === "icon" ? "compact" : ""}`} onClick={() => setShowAddTab(true)} title="添加标签">
-          <span className="tab-icon">+</span>
+          <span className="tab-icon"><Icon name="plus" size={16} /></span>
         </div>
       </div>
 
@@ -433,14 +435,14 @@ export default function GroupPanel() {
       <div className="panel-toolbar">
         <div className="toolbar-left">
           <div className="tab-mode-switcher">
-            <button className={`view-btn ${tabViewMode === "text" ? "active" : ""}`} onClick={() => setTabViewMode("text")} title="显示文字">T</button>
-            <button className={`view-btn ${tabViewMode === "icon" ? "active" : ""}`} onClick={() => setTabViewMode("icon")} title="仅图标">I</button>
+            <button className={`view-btn ${tabViewMode === "text" ? "active" : ""}`} onClick={() => setTabViewMode("text")} title="显示标签文字"><Icon name="typeIcon" size={13} /></button>
+            <button className={`view-btn ${tabViewMode === "icon" ? "active" : ""}`} onClick={() => setTabViewMode("icon")} title="仅显示图标"><Icon name="imageIcon" size={13} /></button>
           </div>
           <div className="view-mode-switcher">
-            <button className={`view-btn ${viewMode === "large" ? "active" : ""}`} onClick={() => setViewMode("large")} title="大图标">▦</button>
-            <button className={`view-btn ${viewMode === "small" ? "active" : ""}`} onClick={() => setViewMode("small")} title="小图标">▧</button>
-            <button className={`view-btn ${viewMode === "list" ? "active" : ""}`} onClick={() => setViewMode("list")} title="列表">☰</button>
-            <button className={`view-btn ${viewMode === "detail" ? "active" : ""}`} onClick={() => setViewMode("detail")} title="详细">≣</button>
+            <button className={`view-btn ${viewMode === "large" ? "active" : ""}`} onClick={() => setViewMode("large")} title="大图标"><Icon name="gridLarge" size={13} /></button>
+            <button className={`view-btn ${viewMode === "small" ? "active" : ""}`} onClick={() => setViewMode("small")} title="小图标"><Icon name="gridSmall" size={13} /></button>
+            <button className={`view-btn ${viewMode === "list" ? "active" : ""}`} onClick={() => setViewMode("list")} title="列表"><Icon name="list" size={13} /></button>
+            <button className={`view-btn ${viewMode === "detail" ? "active" : ""}`} onClick={() => setViewMode("detail")} title="详细"><Icon name="rows" size={13} /></button>
           </div>
           <select
             className="sort-select"
@@ -453,7 +455,9 @@ export default function GroupPanel() {
             <option value="name">按名称</option>
           </select>
         </div>
-        <button className="add-group-btn" onClick={() => setShowAddGroup(true)} title="新建分组">+ 分组</button>
+        <button className="add-group-btn" onClick={() => setShowAddGroup(true)} title="新建分组">
+          <Icon name="plus" size={12} /> 分组
+        </button>
       </div>
 
       {selectedIds.size > 0 && (
@@ -480,9 +484,9 @@ export default function GroupPanel() {
       <div className="group-list">
         {filteredGroups.length === 0 ? (
           <div className="empty-tab">
-            <div className="empty-icon">{activeTabData?.icon}</div>
+            <div className="empty-icon"><Icon name={iconName(activeTabData?.icon)} size={40} strokeWidth={1.2} /></div>
             <div className="empty-text">暂无{activeTabData?.name}分组</div>
-            <button className="empty-btn" onClick={() => setShowAddGroup(true)}>+ 新建分组</button>
+            <button className="empty-btn" onClick={() => setShowAddGroup(true)}><Icon name="plus" size={12} /> 新建分组</button>
           </div>
         ) : (
           filteredGroups.map((group) => {
@@ -521,9 +525,9 @@ export default function GroupPanel() {
                   onClick={() => handleGroupClick(group.id)}
                   onContextMenu={(e) => handleGroupContextMenu(e, group.id)}
                 >
-                  <span className="group-arrow">{isExpanded ? "▼" : "▶"}</span>
+                  <span className="group-arrow"><Icon name={isExpanded ? "chevronDown" : "chevronRight"} size={11} /></span>
                   <span className="group-name">{group.name}</span>
-                  {group.password && <span className="group-lock" title="该分组已加密">🔒</span>}
+                  {group.password && <span className="group-lock" title="该分组已加密"><Icon name="lock" size={11} /></span>}
                   <span className="group-count">{groupShortcuts.length}</span>
                 </div>
                 {isGroupLocked(group) ? (
@@ -531,7 +535,7 @@ export default function GroupPanel() {
                     className="group-locked"
                     onClick={() => setPasswordDialog({ groupId: group.id, mode: "unlock" })}
                   >
-                    🔒 该分组已加密，点击输入密码
+                    <Icon name="lock" size={12} /> 该分组已加密，点击输入密码
                   </div>
                 ) : isExpanded && (
                   <div className={`group-content view-${viewMode}`} data-group-id={group.id} data-group-content-id={group.id}>
@@ -626,53 +630,53 @@ export default function GroupPanel() {
       <div className="panel-bottom">
         <div className="bottom-tools">
           {isPluginEnabled("weather") && (
-            <button className="tool-btn" title="天气" onClick={() => setShowWeather(true)}>🌤️</button>
+            <button className="tool-btn" title="天气" onClick={() => setShowWeather(true)}><Icon name="sunCloud" /></button>
           )}
           {isPluginEnabled("calendar") && (
-            <button className="tool-btn" title="日历" onClick={() => setShowCalendar(true)}>📅</button>
+            <button className="tool-btn" title="日历" onClick={() => setShowCalendar(true)}><Icon name="calendar" /></button>
           )}
           {isPluginEnabled("collector") && (
-            <button className="tool-btn" title="收集面板" onClick={() => setShowCollector(true)}>📋</button>
+            <button className="tool-btn" title="收集面板" onClick={() => setShowCollector(true)}><Icon name="clipboard" /></button>
           )}
           {isPluginEnabled("notepad") && (
-            <button className="tool-btn" title="记事本" onClick={() => setShowNotepad(true)}>📝</button>
+            <button className="tool-btn" title="记事本" onClick={() => setShowNotepad(true)}><Icon name="note" /></button>
           )}
         </div>
         <div className="bottom-right">
-          <button className="tool-btn" title="锁定" onClick={() => setIsLocked(true)}>🔒</button>
+          <button className="tool-btn" title="锁定" onClick={() => setIsLocked(true)}><Icon name="lock" /></button>
           <div className="menu-wrapper" ref={menuRef}>
-            <button className="tool-btn menu-btn" title="菜单" onClick={() => setShowMenu(!showMenu)}>☰</button>
+            <button className="tool-btn menu-btn" title="菜单" onClick={() => setShowMenu(!showMenu)}><Icon name="menu" size={17} /></button>
             {showMenu && (
               <div className="popup-menu">
-                <div className="menu-item" onClick={() => { setShowSkin(true); setShowMenu(false); }}>🎨 皮肤管理</div>
-                <div className="menu-item" onClick={() => { setShowHotkey(true); setShowMenu(false); }}>⌨️ 热键设置</div>
-                <div className="menu-item" onClick={() => { setShowTask(true); setShowMenu(false); }}>⏰ 计划任务</div>
-                <div className="menu-item" onClick={() => { setShowPlugin(true); setShowMenu(false); }}>📦 插件管理</div>
+                <div className="menu-item" onClick={() => { setShowSkin(true); setShowMenu(false); }}><Icon name="palette" size={14} /> 皮肤管理</div>
+                <div className="menu-item" onClick={() => { setShowHotkey(true); setShowMenu(false); }}><Icon name="keyboard" size={14} /> 热键设置</div>
+                <div className="menu-item" onClick={() => { setShowTask(true); setShowMenu(false); }}><Icon name="clock" size={14} /> 计划任务</div>
+                <div className="menu-item" onClick={() => { setShowPlugin(true); setShowMenu(false); }}><Icon name="package" size={14} /> 插件管理</div>
                 <div className="menu-divider" />
-                <div className="menu-item" onClick={() => { setShowImport(true); setShowMenu(false); }}>📥 批量导入快捷方式</div>
-                <div className="menu-item" onClick={() => { setShowVStartImport(true); setShowMenu(false); }}>🔄 从音速启动导入</div>
-                <div className="menu-item" onClick={handleImport}>📥 导入配置</div>
-                <div className="menu-item" onClick={handleExport}>📤 导出配置</div>
+                <div className="menu-item" onClick={() => { setShowImport(true); setShowMenu(false); }}><Icon name="download" size={14} /> 批量导入快捷方式</div>
+                <div className="menu-item" onClick={() => { setShowVStartImport(true); setShowMenu(false); }}><Icon name="refresh" size={14} /> 从音速启动导入</div>
+                <div className="menu-item" onClick={handleImport}><Icon name="upload" size={14} /> 导入配置</div>
+                <div className="menu-item" onClick={handleExport}><Icon name="download" size={14} /> 导出配置</div>
                 <div className="menu-divider" />
-                <div className="menu-item" onClick={() => { handleSystemCommand("lock"); setShowMenu(false); }}>🔒 锁定屏幕</div>
-                <div className="menu-item" onClick={() => { handleSystemCommand("sleep"); setShowMenu(false); }}>💤 睡眠</div>
-                <div className="menu-item" onClick={() => { handleSystemCommand("hibernate"); setShowMenu(false); }}>🛌 休眠</div>
-                <div className="menu-item" onClick={() => { handleSystemCommand("empty_recycle_bin"); setShowMenu(false); }}>🗑️ 清空回收站</div>
-                <div className="menu-item" onClick={() => { handleSystemCommand("screenshot"); setShowMenu(false); }}>📷 截图</div>
-                <div className="menu-item" onClick={() => { handleSystemCommand("volume_down"); setShowMenu(false); }}>🔉 音量 -</div>
-                <div className="menu-item" onClick={() => { handleSystemCommand("volume_up"); setShowMenu(false); }}>🔊 音量 +</div>
-                <div className="menu-item" onClick={() => { handleSystemCommand("volume_mute"); setShowMenu(false); }}>🔇 静音</div>
-                <div className="menu-item" onClick={() => { handleSystemCommand("trim_memory"); setShowMenu(false); }}>🧹 释放内存</div>
-                <div className="menu-item" onClick={() => { handleSystemCommand("task_manager"); setShowMenu(false); }}>📊 任务管理器</div>
-                <div className="menu-item" onClick={() => { handleSystemCommand("control_panel"); setShowMenu(false); }}>🎛️ 控制面板</div>
-                <div className="menu-item" onClick={() => { handleSystemCommand("logoff"); setShowMenu(false); }}>📴 注销</div>
-                <div className="menu-item" onClick={() => { handleSystemCommand("restart"); setShowMenu(false); }}>🔄 重启</div>
-                <div className="menu-item" onClick={() => { handleSystemCommand("shutdown"); setShowMenu(false); }}>⏻ 关机</div>
+                <div className="menu-item" onClick={() => { handleSystemCommand("lock"); setShowMenu(false); }}><Icon name="lock" size={14} /> 锁定屏幕</div>
+                <div className="menu-item" onClick={() => { handleSystemCommand("sleep"); setShowMenu(false); }}><Icon name="moon" size={14} /> 睡眠</div>
+                <div className="menu-item" onClick={() => { handleSystemCommand("hibernate"); setShowMenu(false); }}><Icon name="bed" size={14} /> 休眠</div>
+                <div className="menu-item" onClick={() => { handleSystemCommand("empty_recycle_bin"); setShowMenu(false); }}><Icon name="trash" size={14} /> 清空回收站</div>
+                <div className="menu-item" onClick={() => { handleSystemCommand("screenshot"); setShowMenu(false); }}><Icon name="camera" size={14} /> 截图</div>
+                <div className="menu-item" onClick={() => { handleSystemCommand("volume_down"); setShowMenu(false); }}><Icon name="volumeLow" size={14} /> 音量 -</div>
+                <div className="menu-item" onClick={() => { handleSystemCommand("volume_up"); setShowMenu(false); }}><Icon name="volumeHigh" size={14} /> 音量 +</div>
+                <div className="menu-item" onClick={() => { handleSystemCommand("volume_mute"); setShowMenu(false); }}><Icon name="volumeMute" size={14} /> 静音</div>
+                <div className="menu-item" onClick={() => { handleSystemCommand("trim_memory"); setShowMenu(false); }}><Icon name="wind" size={14} /> 释放内存</div>
+                <div className="menu-item" onClick={() => { handleSystemCommand("task_manager"); setShowMenu(false); }}><Icon name="activity" size={14} /> 任务管理器</div>
+                <div className="menu-item" onClick={() => { handleSystemCommand("control_panel"); setShowMenu(false); }}><Icon name="sliders" size={14} /> 控制面板</div>
+                <div className="menu-item" onClick={() => { handleSystemCommand("logoff"); setShowMenu(false); }}><Icon name="logout" size={14} /> 注销</div>
+                <div className="menu-item" onClick={() => { handleSystemCommand("restart"); setShowMenu(false); }}><Icon name="rotate" size={14} /> 重启</div>
+                <div className="menu-item" onClick={() => { handleSystemCommand("shutdown"); setShowMenu(false); }}><Icon name="power" size={14} /> 关机</div>
                 <div className="menu-divider" />
-                <div className="menu-item" onClick={() => { setShowSettings(true); setShowMenu(false); }}>⚙️ 设置</div>
-                <div className="menu-item" onClick={() => { setShowAbout(true); setShowMenu(false); }}>ℹ️ 关于</div>
+                <div className="menu-item" onClick={() => { setShowSettings(true); setShowMenu(false); }}><Icon name="settings" size={14} /> 设置</div>
+                <div className="menu-item" onClick={() => { setShowAbout(true); setShowMenu(false); }}><Icon name="info" size={14} /> 关于</div>
                 <div className="menu-divider" />
-                <div className="menu-item" onClick={() => { setShowMenu(false); invoke("exit_app").catch(() => getCurrentWindow().hide()); }}>🚪 退出</div>
+                <div className="menu-item" onClick={() => { setShowMenu(false); invoke("exit_app").catch(() => getCurrentWindow().hide()); }}><Icon name="logout" size={14} /> 退出</div>
               </div>
             )}
           </div>
@@ -700,7 +704,7 @@ export default function GroupPanel() {
           label="标签名称"
           placeholder="请输入标签名称"
           onConfirm={async (name) => {
-            await addTab(name, "📌");
+            await addTab(name, "i:pin");
             setShowAddTab(false);
           }}
           onCancel={() => setShowAddTab(false)}
@@ -765,16 +769,13 @@ export default function GroupPanel() {
       {changeIconTabId && (() => {
         const tab = tabs.find((t) => t.id === changeIconTabId);
         return createPortal(
-          <InputDialog
-            title="修改图标"
-            label="输入新图标（emoji）"
-            defaultValue={tab?.icon || ""}
-            placeholder="输入一个 emoji"
-            onConfirm={async (icon) => {
+          <TabIconPicker
+            current={tab?.icon}
+            onPick={async (icon) => {
               if (tab && icon !== tab.icon) await updateTab(changeIconTabId, { icon });
               setChangeIconTabId(null);
             }}
-            onCancel={() => setChangeIconTabId(null)}
+            onClose={() => setChangeIconTabId(null)}
           />,
           document.body
         );

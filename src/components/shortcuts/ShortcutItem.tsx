@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useShortcutStore, Shortcut } from "../../stores/shortcutStore";
 import ShortcutEditDialog from "./ShortcutEditDialog";
+import Icon, { type IconName } from "../common/Icon";
 import "./ShortcutItem.scss";
 
 interface Props {
@@ -16,11 +17,12 @@ interface Props {
   onSelect?: (id: string, modifiers: { ctrl: boolean; shift: boolean }) => void;
 }
 
-const typeIcons: Record<string, string> = {
-  application: "💻",
-  folder: "📁",
-  url: "🌐",
-  file: "📄",
+/** 没有提取到真实图标时的占位图标，按类型区分（用线性图标，不用 emoji）。 */
+const typeIcons: Record<string, IconName> = {
+  application: "monitor",
+  folder: "folder",
+  url: "globe",
+  file: "file",
 };
 
 export default function ShortcutItem({ shortcut, dropBefore, dropAfter, selected, onSelect, draggable = true }: Props) {
@@ -140,7 +142,7 @@ export default function ShortcutItem({ shortcut, dropBefore, dropAfter, selected
             <img src={shortcut.iconCache} alt={shortcut.name} />
           ) : (
             <span className="shortcut-emoji">
-              {typeIcons[shortcut.shortcutType] || "📦"}
+              <Icon name={typeIcons[shortcut.shortcutType] || "package"} size={30} strokeWidth={1.3} />
             </span>
           )}
         </div>

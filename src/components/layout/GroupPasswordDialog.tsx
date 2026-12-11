@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Group, useGroupStore } from "../../stores/groupStore";
 import { hashPassword, verifyPassword } from "../../lib/password";
 import "./GroupPasswordDialog.scss";
+import Icon from "../common/Icon";
 
 interface Props {
   group: Group;
@@ -76,7 +77,7 @@ export default function GroupPasswordDialog({ group, mode, onClose, onSuccess }:
   return (
     <div className="group-pwd-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="group-pwd">
-        <div className="group-pwd-title">🔒 {titles[mode]}</div>
+        <div className="group-pwd-title"><Icon name="lock" size={13} /> {titles[mode]}</div>
         <div className="group-pwd-group">分组：{group.name}</div>
 
         <input

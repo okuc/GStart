@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import "./WeatherWidget.scss";
+import Icon from "../common/Icon";
 
 interface Props {
   onClose: () => void;
@@ -98,7 +99,7 @@ export default function WeatherWidget({ onClose }: Props) {
       <div className="weather-widget" onClick={(e) => e.stopPropagation()}>
         <div className="weather-header">
           <h3>天气</h3>
-          <button className="close-btn" onClick={onClose}>✕</button>
+          <button className="close-btn" aria-label="关闭" onClick={onClose}><Icon name="x" size={13} /></button>
         </div>
         {editCity ? (
           <div className="weather-city-input">
@@ -127,8 +128,8 @@ export default function WeatherWidget({ onClose }: Props) {
                 </div>
                 <div className="weather-condition">{weather.condition}</div>
                 <div className="weather-details">
-                  <div className="weather-detail">💧 湿度: {weather.humidity}</div>
-                  <div className="weather-detail">💨 风速: {weather.wind}</div>
+                  <div className="weather-detail">湿度: {weather.humidity}</div>
+                  <div className="weather-detail">风速: {weather.wind}</div>
                 </div>
                 <button className="weather-change-city" onClick={() => setEditCity(true)}>
                   切换城市

@@ -68,14 +68,14 @@ pnpm tauri build --bundles nsis     # 只打 NSIS，跳过需要 WiX 的 MSI
 
 | 形式 | 产物 | 适用 |
 |------|------|------|
-| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.4.9_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
-| 便携版 | `release/GStart-1.4.9-x64-portable.zip` | 解压即用，数据留在程序目录 |
+| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.4.10_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
+| 便携版 | `release/GStart-1.4.10-x64-portable.zip` | 解压即用，数据留在程序目录 |
 
 便携版打包（不依赖 NSIS，可随时重新生成）：
 
 ```bash
-mkdir -p release/GStart-1.4.9-portable
-cp src-tauri/target/release/gstart.exe release/GStart-1.4.9-portable/
+mkdir -p release/GStart-1.4.10-portable
+cp src-tauri/target/release/gstart.exe release/GStart-1.4.10-portable/
 # 附一份 README.txt 说明解压位置、迁移方式与卸载步骤，再压成 zip
 ```
 
@@ -124,10 +124,12 @@ GStart/
 
 ## 版本历史
 
-- **v1.4.9** - 相对路径支持 / 菜单位置
-  - 快捷方式目标支持 `./` 相对路径（相对「基准目录」，默认取 VStart 安装目录）：
-    启动、图标提取均按基准目录还原；不带前缀的路径完全兼容，无需迁移
-  - 音速启动导入新增「目标存为相对路径」选项；勾选时自动把安装目录设为基准
+- **v1.4.10** - 相对路径多基准回退：相对目标先按设置里的基准目录找，找不到自动到程序 data 目录找；绝对路径始终原样支持
+- **v1.4.9** - 相对/绝对路径共存 / 菜单位置
+  - 快捷方式目标同时支持相对（`./` 前缀）与绝对（原样）两种形式，可混用，老数据无需迁移
+  - 相对路径按候选基准目录顺序回退：先「设置里的基准目录」（导入时自动填 VStart 安装目录），
+    再「程序 data 目录」；都不存在时退回首选并报出可读路径。启动、登录、图标提取共用此解析
+  - 音速启动导入新增「目标存为相对路径」选项：仅安装目录下的目标转 `./`，系统程序/网址保持绝对
   - 设置新增「相对路径基准目录」（可输入或浏览）：VStart 整体搬家后改一次即可
   - 二级菜单展开时主菜单不再左移，改为子菜单在主菜单左侧展开
 - **v1.4.8** - 同类可用性问题排查

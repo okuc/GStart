@@ -21,7 +21,9 @@ export default function IconPickerDialog({ path, onPick, onClose }: Props) {
 
     (async () => {
       try {
-        const count = await invoke<number>("count_file_icons", { path });
+        // 相对目标（./）交给后端按候选基准目录解析；绝对路径原样返回。
+        const realPath = await invoke<string>("resolve_target_path", { target: path });
+        const count = await invoke<number>("count_file_icons", { path: realPath });
         if (cancelled) return;
         setTotal(count);
         setStatus(`共 ${count} 个图标，已加载 0 个`);
@@ -30,7 +32,7 @@ export default function IconPickerDialog({ path, onPick, onClose }: Props) {
         for (let i = 0; i < limit; i++) {
           if (cancelled) return;
           try {
-            const url = await invoke<string>("extract_file_icon", { path, index: i });
+            const url = await invoke<string>("extract_file_icon", { path: realPath, index: i });
             if (cancelled) return;
             setIcons((prev) => [...prev, url]);
             setStatus(`共 ${count} 个图标，已加载 ${i + 1} 个`);

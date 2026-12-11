@@ -1,8 +1,6 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { notifyError } from "../lib/toast";
-import { resolveRelativePath } from "../lib/relativePath";
-import { useConfigStore } from "./configStore";
 
 export interface Shortcut {
   id: string;
@@ -72,8 +70,8 @@ export const useShortcutStore = create<ShortcutState>((set, get) => ({
       let iconCache: string | undefined;
       if (shortcutData.shortcutType === "application" || shortcutData.shortcutType === "file") {
         try {
-          const baseDir = useConfigStore.getState().relativeBaseDir;
-          const dataUrl = await invoke<string>("extract_icon", { path: resolveRelativePath(shortcutData.target, baseDir) });
+          const realPath = await invoke<string>("resolve_target_path", { target: shortcutData.target });
+          const dataUrl = await invoke<string>("extract_icon", { path: realPath });
           if (typeof dataUrl === "string" && dataUrl.startsWith("data:image/")) {
             iconCache = dataUrl;
           }

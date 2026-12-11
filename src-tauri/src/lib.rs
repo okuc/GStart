@@ -314,6 +314,7 @@ pub fn run() {
             commands::groups::delete_group,
             commands::config::get_config,
             commands::config::set_config,
+            paths::resolve_target_path,
             commands::hotkeys::get_hotkeys,
             commands::hotkeys::create_hotkey,
             commands::hotkeys::update_hotkey,

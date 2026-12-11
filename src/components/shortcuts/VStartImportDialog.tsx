@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useGroupStore } from "../../stores/groupStore";
 import { useShortcutStore } from "../../stores/shortcutStore";
+import { useTabStore } from "../../stores/tabStore";
 import { notifyError, toast } from "../../lib/toast";
 import "./VStartImportDialog.scss";
 
@@ -17,10 +18,19 @@ interface PreviewEntry {
   problem: string | null;
 }
 
+/** 二级分组：`.vst` 里 `+标题` 分段 */
+interface PreviewSection {
+  name: string;
+  entries: PreviewEntry[];
+  usable: number;
+}
+
+/** 一级分类：一个 `.vst`（我的程序 / 绿软 / 本软 …） */
 interface PreviewGroup {
   name: string;
   iconTag: string;
-  entries: PreviewEntry[];
+  sections: PreviewSection[];
+  total: number;
   usable: number;
 }
 
@@ -35,9 +45,11 @@ interface Preview {
 }
 
 interface ImportReport {
+  tabsCreated: number;
   groupsCreated: number;
   groupsMerged: number;
   shortcutsCreated: number;
+  iconsFilled: number;
   skippedMissing: number;
   skippedUnsupported: number;
   messages: string[];
@@ -51,6 +63,10 @@ const KIND_ICONS: Record<string, string> = {
   unsupported: "⛔",
 };
 
+/** 选择项的 key，必须与后端 `section_key()` 一致 */
+const SEP = "\u0001";
+const sectionKey = (category: string, section: string) => `${category}${SEP}${section}`;
+
 interface Props {
   onClose: () => void;
 }
@@ -58,6 +74,7 @@ interface Props {
 export default function VStartImportDialog({ onClose }: Props) {
   const { loadGroups } = useGroupStore();
   const { loadShortcuts } = useShortcutStore();
+  const { loadTabs } = useTabStore();
 
   const [installDir, setInstallDir] = useState("");
   const [vsRoot, setVsRoot] = useState("");
@@ -65,8 +82,10 @@ export default function VStartImportDialog({ onClose }: Props) {
   const [showRoots, setShowRoots] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [expandedCats, setExpandedCats] = useState<Set<string>>(new Set());
+  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set());
   const [skipMissing, setSkipMissing] = useState(true);
+  const [replacePrevious, setReplacePrevious] = useState(true);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -105,9 +124,16 @@ export default function VStartImportDialog({ onClose }: Props) {
       setPreview(data);
       setVsRoot(data.vsRoot);
       setVuRoot(data.vuRoot);
-      // 默认全选有可用条目的分组
-      setSelected(new Set(data.groups.filter((g) => g.usable > 0).map((g) => g.name)));
-      setExpanded(new Set());
+      // 默认全选「有可用条目」的二级分组
+      const preset = new Set<string>();
+      for (const cat of data.groups) {
+        for (const s of cat.sections) {
+          if (s.usable > 0) preset.add(sectionKey(cat.name, s.name));
+        }
+      }
+      setSelected(preset);
+      setExpandedCats(new Set());
+      setExpandedSections(new Set());
     } catch (err) {
       setPreview(null);
       setError(String(err));
@@ -132,22 +158,34 @@ export default function VStartImportDialog({ onClose }: Props) {
     await runPreview(picked, vsRoot || undefined, vuRoot || undefined);
   };
 
-  const toggleGroup = (name: string) => {
+  const toggleIn = (set: Set<string>, key: string) => {
+    const next = new Set(set);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  };
+
+  /** 分类勾选框：全选 → 全不选 → 全选 */
+  const toggleCategory = (cat: PreviewGroup) => {
     setSelected((prev) => {
+      const keys = cat.sections.map((s) => sectionKey(cat.name, s.name));
+      const allChecked = keys.every((k) => prev.has(k));
       const next = new Set(prev);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
+      for (const k of keys) {
+        if (allChecked) next.delete(k);
+        else next.add(k);
+      }
       return next;
     });
   };
 
-  const toggleExpand = (name: string) => {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
-      return next;
-    });
+  const categoryState = (cat: PreviewGroup) => {
+    const keys = cat.sections.map((s) => sectionKey(cat.name, s.name));
+    const checked = keys.filter((k) => selected.has(k)).length;
+    return {
+      checked: keys.length > 0 && checked === keys.length,
+      partial: checked > 0 && checked < keys.length,
+    };
   };
 
   // 只统计已勾选分组里的条目，让用户清楚"这次会导多少"
@@ -155,12 +193,14 @@ export default function VStartImportDialog({ onClose }: Props) {
     if (!preview) return { total: 0, willSkip: 0 };
     let total = 0;
     let willSkip = 0;
-    for (const g of preview.groups) {
-      if (!selected.has(g.name)) continue;
-      for (const e of g.entries) {
-        total++;
-        if (e.kind === "unsupported") willSkip++;
-        else if (skipMissing && !e.exists) willSkip++;
+    for (const cat of preview.groups) {
+      for (const s of cat.sections) {
+        if (!selected.has(sectionKey(cat.name, s.name))) continue;
+        for (const e of s.entries) {
+          total++;
+          if (e.kind === "unsupported") willSkip++;
+          else if (skipMissing && !e.exists) willSkip++;
+        }
       }
     }
     return { total, willSkip };
@@ -178,8 +218,10 @@ export default function VStartImportDialog({ onClose }: Props) {
           vuRoot: vuRoot || null,
           groups: Array.from(selected),
           skipMissing,
+          replacePrevious,
         },
       });
+      await loadTabs();
       await loadGroups();
       const firstGroup = useGroupStore.getState().groups[0];
       if (firstGroup) await loadShortcuts(firstGroup.id);
@@ -189,8 +231,9 @@ export default function VStartImportDialog({ onClose }: Props) {
         return;
       }
       const parts = [`导入 ${report.shortcutsCreated} 条快捷方式`];
-      if (report.groupsCreated) parts.push(`新建 ${report.groupsCreated} 个分组`);
-      if (report.groupsMerged) parts.push(`合并到 ${report.groupsMerged} 个现有分组`);
+      if (report.tabsCreated) parts.push(`新建 ${report.tabsCreated} 个标签页`);
+      if (report.groupsCreated) parts.push(`${report.groupsCreated} 个分组`);
+      if (report.iconsFilled) parts.push(`${report.iconsFilled} 条已提取图标`);
       if (report.skippedMissing) parts.push(`跳过 ${report.skippedMissing} 条失效路径`);
       if (report.skippedUnsupported) parts.push(`跳过 ${report.skippedUnsupported} 条内置项`);
       toast(parts.join("，"), "success");
@@ -231,42 +274,80 @@ export default function VStartImportDialog({ onClose }: Props) {
         {!loading && preview && (
           <>
             <div className="vs-summary">
-              共 {preview.groups.length} 个分组 / {preview.total} 条，
-              其中 {preview.usable} 条目标在本机存在
+              共 {preview.groups.length} 个分类 /{" "}
+              {preview.groups.reduce((n, g) => n + g.sections.length, 0)} 个分组 /{" "}
+              {preview.total} 条，其中 {preview.usable} 条目标在本机存在
             </div>
 
             <div className="vs-groups">
-              {preview.groups.map((g) => {
-                const isOpen = expanded.has(g.name);
-                const checked = selected.has(g.name);
+              {preview.groups.map((cat) => {
+                const catOpen = expandedCats.has(cat.name);
+                const { checked, partial } = categoryState(cat);
                 return (
-                  <div key={g.name} className="vs-group">
+                  <div key={cat.name} className="vs-group">
                     <div className="vs-group-row">
                       <input
                         type="checkbox"
                         checked={checked}
-                        onChange={() => toggleGroup(g.name)}
+                        ref={(el) => {
+                          if (el) el.indeterminate = partial;
+                        }}
+                        onChange={() => toggleCategory(cat)}
                       />
-                      <button className="vs-group-name" onClick={() => toggleExpand(g.name)}>
-                        {isOpen ? "▾" : "▸"} {g.name}
+                      <button
+                        className="vs-group-name"
+                        onClick={() => setExpandedCats((s) => toggleIn(s, cat.name))}
+                      >
+                        {catOpen ? "▾" : "▸"} {cat.name}
                       </button>
-                      <span className={`vs-group-stat ${g.usable === g.entries.length ? "ok" : "warn"}`}>
-                        {g.usable}/{g.entries.length} 可用
+                      <span className={`vs-group-stat ${cat.usable === cat.total ? "ok" : "warn"}`}>
+                        {cat.usable}/{cat.total} 可用 · {cat.sections.length} 组
                       </span>
                     </div>
-                    {isOpen && (
-                      <div className="vs-entries">
-                        {g.entries.map((e, i) => (
-                          <div
-                            key={`${g.name}-${i}`}
-                            className={`vs-entry ${e.exists ? "" : "missing"}`}
-                            title={e.problem || e.target}
-                          >
-                            <span className="vs-kind">{KIND_ICONS[e.kind] || "•"}</span>
-                            <span className="vs-name">{e.name || e.target}</span>
-                            <span className="vs-target">{e.target}</span>
-                          </div>
-                        ))}
+
+                    {catOpen && (
+                      <div className="vs-sections">
+                        {cat.sections.map((s) => {
+                          const key = sectionKey(cat.name, s.name);
+                          const open = expandedSections.has(key);
+                          return (
+                            <div key={key} className="vs-section">
+                              <div className="vs-section-row">
+                                <input
+                                  type="checkbox"
+                                  checked={selected.has(key)}
+                                  onChange={() => setSelected((p) => toggleIn(p, key))}
+                                />
+                                <button
+                                  className="vs-section-name"
+                                  onClick={() => setExpandedSections((p) => toggleIn(p, key))}
+                                >
+                                  {open ? "▾" : "▸"} {s.name}
+                                </button>
+                                <span
+                                  className={`vs-group-stat ${s.usable === s.entries.length ? "ok" : "warn"}`}
+                                >
+                                  {s.usable}/{s.entries.length}
+                                </span>
+                              </div>
+                              {open && (
+                                <div className="vs-entries">
+                                  {s.entries.map((e, i) => (
+                                    <div
+                                      key={`${key}-${i}`}
+                                      className={`vs-entry ${e.exists ? "" : "missing"}`}
+                                      title={e.problem || e.target}
+                                    >
+                                      <span className="vs-kind">{KIND_ICONS[e.kind] || "•"}</span>
+                                      <span className="vs-name">{e.name || e.target}</span>
+                                      <span className="vs-target">{e.target}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -313,7 +394,15 @@ export default function VStartImportDialog({ onClose }: Props) {
               checked={skipMissing}
               onChange={(e) => setSkipMissing(e.target.checked)}
             />
-            跳过目标不存在的条目
+            跳过失效路径
+          </label>
+          <label className="vs-skip">
+            <input
+              type="checkbox"
+              checked={replacePrevious}
+              onChange={(e) => setReplacePrevious(e.target.checked)}
+            />
+            先清除上次导入
           </label>
           <span className="vs-plan">
             将导入 {planned.total - planned.willSkip} 条

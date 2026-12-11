@@ -383,8 +383,21 @@ impl Database {
     ///
     /// 之所以单独开一个方法而不是循环调用 `insert_*`：导入几百条时逐条提交既慢，
     /// 又会在中途失败时留下"导了一半"的脏数据。
-    pub fn insert_import_batch(&mut self, groups: &[Group], shortcuts: &[Shortcut]) -> SqlResult<()> {
+    pub fn insert_import_batch(
+        &mut self,
+        tabs: &[crate::models::tab::Tab],
+        groups: &[Group],
+        shortcuts: &[Shortcut],
+    ) -> SqlResult<()> {
         let tx = self.conn.transaction()?;
+        if !tabs.is_empty() {
+            let mut stmt = tx.prepare(
+                "INSERT INTO tabs (id, name, icon, type, sort_order) VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?;
+            for t in tabs {
+                stmt.execute(params![t.id, t.name, t.icon, t.r#type, t.sort_order])?;
+            }
+        }
         {
             let mut stmt = tx.prepare(
                 "INSERT INTO groups (id, name, group_type, icon, sort_order, is_expanded, is_locked, password, bg_color, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
@@ -434,6 +447,19 @@ impl Database {
         }
         tx.commit()?;
         Ok(())
+    }
+
+    /// 清除「从音速启动导入」产生的一切数据，返回删掉的分组数。
+    ///
+    /// 导入时所有记录都带 `vstart` 前缀的 id（`tab-/grp-/sc-vstart-<时间戳>`），
+    /// 所以重复导入前可以整体替换，不会留下两份，也不会误删用户自己建的分组。
+    pub fn delete_vstart_imports(&mut self) -> SqlResult<usize> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM shortcuts WHERE group_id LIKE 'grp-vstart-%'", [])?;
+        let groups = tx.execute("DELETE FROM groups WHERE id LIKE 'grp-vstart-%'", [])?;
+        tx.execute("DELETE FROM tabs WHERE id LIKE 'tab-vstart-%'", [])?;
+        tx.commit()?;
+        Ok(groups)
     }
 
     pub fn update_shortcut(&self, id: &str, shortcut: &Shortcut) -> SqlResult<()> {
@@ -1185,7 +1211,7 @@ mod tests {
             make_shortcut("s-imp-1", "甲", "g-imp"),
             make_shortcut("s-imp-2", "乙", "g-imp"),
         ];
-        db.insert_import_batch(&groups, &shortcuts).expect("批量导入应成功");
+        db.insert_import_batch(&[], &groups, &shortcuts).expect("批量导入应成功");
 
         assert_eq!(db.get_all_groups().unwrap().len(), 1);
         assert_eq!(db.get_shortcuts_by_group("g-imp").unwrap().len(), 2);
@@ -1202,7 +1228,7 @@ mod tests {
             make_shortcut("s-dup", "甲", "g-new"),
             make_shortcut("s-dup", "乙", "g-new"),
         ];
-        assert!(db.insert_import_batch(&groups, &shortcuts).is_err(), "重复主键应失败");
+        assert!(db.insert_import_batch(&[], &groups, &shortcuts).is_err(), "重复主键应失败");
 
         // 事务回滚：新分组不应残留，只剩原有的那个
         let names: Vec<String> = db
@@ -1212,5 +1238,42 @@ mod tests {
             .map(|g| g.name)
             .collect();
         assert_eq!(names, vec!["原有分组".to_string()], "失败后不应留下半套数据");
+    }
+
+    /// 重复导入前清理：只删带 `vstart` 前缀的数据，用户自己的分组要留着。
+    #[test]
+    fn delete_vstart_imports_only_removes_imported_rows() {
+        let mut db = test_db();
+        db.insert_group(&make_group("grp-mine", "我自己的分组")).unwrap();
+        db.insert_group(&make_group("grp-vstart-1000-0", "常用功能"))
+            .unwrap();
+        db.insert_shortcut(&make_shortcut("sc-vstart-1000-0", "记事本", "grp-vstart-1000-0"))
+            .unwrap();
+        db.insert_shortcut(&make_shortcut("sc-mine", "我的", "grp-mine"))
+            .unwrap();
+        db.insert_tab(&crate::models::tab::Tab {
+            id: "tab-vstart-1000-0".into(),
+            name: "我的程序".into(),
+            icon: "💻".into(),
+            r#type: "我的程序".into(),
+            sort_order: 9,
+        })
+        .unwrap();
+
+        let removed = db.delete_vstart_imports().unwrap();
+
+        assert_eq!(removed, 1, "应只删掉 1 个导入的分组");
+        let groups: Vec<String> = db
+            .get_all_groups()
+            .unwrap()
+            .into_iter()
+            .map(|g| g.name)
+            .collect();
+        assert_eq!(groups, vec!["我自己的分组".to_string()]);
+        assert_eq!(db.get_shortcuts_by_group("grp-mine").unwrap().len(), 1);
+        assert!(
+            db.get_all_tabs().unwrap().iter().all(|t| !t.id.starts_with("tab-vstart-")),
+            "导入的标签页也要清掉"
+        );
     }
 }

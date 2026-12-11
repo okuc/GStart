@@ -180,6 +180,14 @@ export default function GroupPanel() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, groups]);
 
+  // 与音速启动一致：同一时刻只展开一个分组，点标题就是"切换"到那一组
+  useEffect(() => {
+    if (!activeGroupId) return;
+    if (!filteredGroups.some((g) => g.id === activeGroupId)) return;
+    setExpandedGroupId((prev) => (prev === activeGroupId ? prev : activeGroupId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeGroupId, activeTab, groups.length]);
+
   /** 有密码且本次会话未解锁的分组，内容需要先验密码 */
   const isGroupLocked = (group: { id: string; isLocked: boolean; password?: string }) =>
     Boolean(group.isLocked && group.password) && !unlockedGroups.includes(group.id);
@@ -479,7 +487,7 @@ export default function GroupPanel() {
         ) : (
           filteredGroups.map((group) => {
             const groupShortcuts = getGroupShortcuts(group.id);
-            const isExpanded = expandedGroupId === group.id || group.isExpanded;
+            const isExpanded = expandedGroupId === group.id;
 
             return (
               <div

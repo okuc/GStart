@@ -68,14 +68,14 @@ pnpm tauri build --bundles nsis     # 只打 NSIS，跳过需要 WiX 的 MSI
 
 | 形式 | 产物 | 适用 |
 |------|------|------|
-| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.4.5_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
-| 便携版 | `release/GStart-1.4.5-x64-portable.zip` | 解压即用，数据留在程序目录 |
+| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.4.6_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
+| 便携版 | `release/GStart-1.4.6-x64-portable.zip` | 解压即用，数据留在程序目录 |
 
 便携版打包（不依赖 NSIS，可随时重新生成）：
 
 ```bash
-mkdir -p release/GStart-1.4.5-portable
-cp src-tauri/target/release/gstart.exe release/GStart-1.4.5-portable/
+mkdir -p release/GStart-1.4.6-portable
+cp src-tauri/target/release/gstart.exe release/GStart-1.4.6-portable/
 # 附一份 README.txt 说明解压位置、迁移方式与卸载步骤，再压成 zip
 ```
 
@@ -124,6 +124,14 @@ GStart/
 
 ## 版本历史
 
+- **v1.4.6** - 修右侧子菜单不显示
+  - v1.4.5 用 `window.innerWidth` + `getBoundingClientRect()` 实时算子菜单坐标；
+    WebView 里这两个值一旦异常（窗口尺寸为 0 或布局未稳定），算出的 `left` 会是负数，
+    表现为主菜单左移了、子菜单却完全看不到
+  - 改为**纯 CSS 相对定位**：子菜单是主菜单的兄弟节点，放在按钮容器里用 `right:4px`
+    贴右侧，主菜单展开时加 `.shifted`（`right:140px`）腾出第二列
+  - 不再读窗口尺寸、不再用 portal，两列始终在窗口内；测试里故意把 `innerWidth` 设为 0，
+    子菜单依然正常出现在按钮容器里
 - **v1.4.5** - 窄窗口布局修正
   - 修「从音速启动导入」底部按钮看不到：之前把 4 个元素挤在一行，300px 宽窗口里
     复选框 + 统计文字把「取消 / 开始导入」顶出可视区。现在统计文字与按钮各自独占一行，

@@ -3,7 +3,7 @@ use tauri::Manager;
 use serde_json::json;
 
 #[tauri::command]
-pub fn system_command(action: String) -> Result<(), String> {
+pub fn system_command(app: tauri::AppHandle, action: String) -> Result<(), String> {
     match action.as_str() {
         "lock" => {
             #[cfg(target_os = "windows")]
@@ -74,19 +74,33 @@ pub fn system_command(action: String) -> Result<(), String> {
         "empty_recycle_bin" => {
             #[cfg(target_os = "windows")]
             {
+                use tauri::Emitter;
                 use windows_sys::Win32::UI::Shell::{
                     SHEmptyRecycleBinW, SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND,
                 };
-                let result = unsafe {
-                    SHEmptyRecycleBinW(
-                        std::ptr::null_mut(),
-                        std::ptr::null(),
-                        SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND,
-                    )
-                };
-                if result != 0 {
-                    return Err(format!("Failed to empty recycle bin: HRESULT {}", result));
-                }
+                // 回收站条目很多时 SHEmptyRecycleBinW 可能跑很久。放到后台线程执行，
+                // 避免占住 Tauri 的命令通道让前端一直 await、表现为「点了没反应」。
+                // 进度反馈交给前端 toast（前端点击时立即提示、完成后由事件通知结果）。
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    let result = unsafe {
+                        SHEmptyRecycleBinW(
+                            std::ptr::null_mut(),
+                            std::ptr::null(),
+                            SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND,
+                        )
+                    };
+                    let payload = if result == 0 {
+                        serde_json::json!({ "ok": true })
+                    } else {
+                        serde_json::json!({ "ok": false, "error": format!("HRESULT {result}") })
+                    };
+                    let _ = app.emit("system-command-result", payload);
+                });
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = &app;
             }
         }
         "screenshot" => {

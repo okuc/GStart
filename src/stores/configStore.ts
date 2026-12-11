@@ -15,6 +15,8 @@ interface ConfigState {
   uiScale: number;
   /** 快捷方式排序：manual=手动拖拽, usage=使用频率, name=名称 */
   sortMode: "manual" | "usage" | "name";
+  /** 当前选中的标签页 id：记住上次打开的面板，重启后恢复 */
+  activeTabId: string;
   /** 每天启动时自动备份数据库 */
   autoBackup: boolean;
   /** 程序锁密码（存的是 sha256:xxx，空串表示未设置） */
@@ -33,6 +35,7 @@ interface ConfigState {
   setTabViewMode: (mode: "text" | "icon") => void;
   setUiScale: (scale: number) => void;
   setSortMode: (mode: "manual" | "usage" | "name") => void;
+  setActiveTabId: (id: string) => void;
   setShowInTray: (enabled: boolean) => Promise<void>;
   setAutoBackup: (enabled: boolean) => void;
   setAutostart: (enabled: boolean) => Promise<void>;
@@ -69,13 +72,14 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
   tabViewMode: "text",
   uiScale: 1,
   sortMode: "manual",
+  activeTabId: "",
   autoBackup: true,
   lockPassword: "",
   autostart: false,
   autostartError: "",
 
   loadConfig: async () => {
-    const [theme, opacity, dockPosition, autoHide, alwaysOnTop, hideDelay, tabViewMode, lockPassword, uiScale, sortMode, showInTray, autoBackup] =
+    const [theme, opacity, dockPosition, autoHide, alwaysOnTop, hideDelay, tabViewMode, lockPassword, uiScale, sortMode, activeTabId, showInTray, autoBackup] =
       await Promise.all([
         loadConfigValue("theme", "classic-blue"),
         loadConfigValue("opacity", "1.0"),
@@ -87,6 +91,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
         loadConfigValue("lock_password", ""),
         loadConfigValue("uiScale", "1"),
         loadConfigValue("sortMode", "manual"),
+        loadConfigValue("activeTabId", ""),
         loadConfigValue("showInTray", "true"),
         loadConfigValue("autoBackup", "true"),
       ]);
@@ -103,6 +108,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
       uiScale: Math.min(1.25, Math.max(0.85, parseFloat(uiScale) || 1)),
       sortMode: (["manual", "usage", "name"].includes(sortMode) ? sortMode : "manual") as
         | "manual" | "usage" | "name",
+      activeTabId,
       showInTray: showInTray !== "false",
       autoBackup: autoBackup !== "false",
     });
@@ -185,6 +191,11 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
   setSortMode: (sortMode) => {
     set({ sortMode });
     saveConfigValue("sortMode", sortMode);
+  },
+
+  setActiveTabId: (activeTabId) => {
+    set({ activeTabId });
+    saveConfigValue("activeTabId", activeTabId);
   },
 
   setAutoBackup: (autoBackup) => {

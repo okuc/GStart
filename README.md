@@ -68,14 +68,14 @@ pnpm tauri build --bundles nsis     # 只打 NSIS，跳过需要 WiX 的 MSI
 
 | 形式 | 产物 | 适用 |
 |------|------|------|
-| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.4.6_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
-| 便携版 | `release/GStart-1.4.6-x64-portable.zip` | 解压即用，数据留在程序目录 |
+| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.4.7_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
+| 便携版 | `release/GStart-1.4.7-x64-portable.zip` | 解压即用，数据留在程序目录 |
 
 便携版打包（不依赖 NSIS，可随时重新生成）：
 
 ```bash
-mkdir -p release/GStart-1.4.6-portable
-cp src-tauri/target/release/gstart.exe release/GStart-1.4.6-portable/
+mkdir -p release/GStart-1.4.7-portable
+cp src-tauri/target/release/gstart.exe release/GStart-1.4.7-portable/
 # 附一份 README.txt 说明解压位置、迁移方式与卸载步骤，再压成 zip
 ```
 
@@ -124,6 +124,11 @@ GStart/
 
 ## 版本历史
 
+- **v1.4.7** - 面板记忆 / 回收站反馈 / 菜单悬停展开
+  - 记住上次打开的标签页：`activeTabId` 写入 config，启动时恢复；标签被删则回退到第一个
+  - 清空回收站不再「点了没反应」：后端移到后台线程执行（不再占住命令通道），
+    点击时立即 toast「正在清空…」，完成后由 `system-command-result` 事件回报结果
+  - 功能菜单的「导入 / 导出」「系统工具」支持鼠标悬停即展开，不必点击；移开自动收起
 - **v1.4.6** - 修右侧子菜单不显示
   - v1.4.5 用 `window.innerWidth` + `getBoundingClientRect()` 实时算子菜单坐标；
     WebView 里这两个值一旦异常（窗口尺寸为 0 或布局未稳定），算出的 `left` 会是负数，

@@ -24,6 +24,7 @@ vi.mock("../../../stores/shortcutStore", () => ({
 vi.mock("../../../stores/configStore", () => ({
   useConfigStore: () => ({
     tabViewMode: "text", setTabViewMode: vi.fn(), sortMode: "manual", setSortMode: vi.fn(),
+    activeTabId: "apps", setActiveTabId: vi.fn(),
   }),
 }));
 
@@ -64,5 +65,16 @@ describe("GroupPanel 功能菜单", () => {
     fireEvent.click(screen.getByText("导入 / 导出"));
     expect(document.querySelector(".popup-submenu")).toBeNull();
     expect(document.querySelector(".popup-menu.shifted")).toBeNull();
+  });
+
+  it("鼠标悬停一级项即自动展开对应子菜单，无需点击", async () => {
+    render(<GroupPanel />);
+    fireEvent.click(screen.getByTitle("菜单"));
+    // 只 hover，不点击
+    fireEvent.mouseEnter(screen.getByText("系统工具"));
+    await waitFor(() => {
+      expect(screen.getByText("锁定屏幕")).toBeInTheDocument();
+      expect(document.querySelector(".popup-menu.shifted")).toBeTruthy();
+    });
   });
 });

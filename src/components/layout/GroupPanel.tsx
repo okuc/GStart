@@ -316,7 +316,7 @@ export default function GroupPanel() {
     // 检查标签下是否有分组
     const tabGroups = groups.filter((g) => g.groupType === tab.type);
     if (tabGroups.length > 0) {
-      alert(`标签 "${tab.name}" 下还有 ${tabGroups.length} 个分组，请先删除所有分组后再删除标签。`);
+      toast(`标签 "${tab.name}" 下还有 ${tabGroups.length} 个分组，请先删除所有分组后再删除标签。`);
       setTabContextMenu(null);
       return;
     }
@@ -895,7 +895,7 @@ export default function GroupPanel() {
       {showImport && createPortal(
         <ImportDialog
           onClose={() => setShowImport(false)}
-          onImported={(_groupId, count) => alert(count > 0 ? `已导入 ${count} 个快捷方式` : "没有新增条目（可能已存在）")}
+          onImported={(_groupId, count) => toast(count > 0 ? `已导入 ${count} 个快捷方式` : "没有新增条目（可能已存在）", "success")}
         />,
         document.body,
       )}

@@ -32,6 +32,7 @@ export default function SettingsDialog({ onClose, onOpenHotkey }: Props) {
   const [showLockScreen, setShowLockScreen] = useState(false);
   const [showBackups, setShowBackups] = useState(false);
   const [backupMessage, setBackupMessage] = useState("");
+  const [backingUp, setBackingUp] = useState(false);
   const [manifestUrl, setManifestUrl] = useState("");
   const [manifestSaved, setManifestSaved] = useState(false);
 
@@ -55,11 +56,16 @@ export default function SettingsDialog({ onClose, onOpenHotkey }: Props) {
   };
 
   const handleBackupNow = async () => {
+    if (backingUp) return;
+    setBackingUp(true);
+    setBackupMessage("正在备份，数据库较大时可能需要一会儿…");
     try {
       const info = await invoke<{ name: string }>("backup_now");
       setBackupMessage(`已备份：${info.name}`);
     } catch (err) {
       setBackupMessage(`备份失败：${err}`);
+    } finally {
+      setBackingUp(false);
     }
   };
 
@@ -221,7 +227,7 @@ export default function SettingsDialog({ onClose, onOpenHotkey }: Props) {
             <div className="settings-row settings-lock-row">
               <span className="settings-hint">最多保留最近 7 份</span>
               <div className="settings-inline-actions">
-                <button className="settings-action" onClick={handleBackupNow}>立即备份</button>
+                <button className="settings-action" onClick={handleBackupNow} disabled={backingUp}>{backingUp ? "备份中…" : "立即备份"}</button>
                 <button className="settings-action" onClick={() => setShowBackups(true)}>恢复…</button>
               </div>
             </div>

@@ -1,6 +1,6 @@
 {
   "name": "gstart",
-  "version": "1.4.7",
+  "version": "1.4.8",
   "description": "VStart5 复刻版 - 桌面快速启动工具",
   "type": "module",
   "scripts": {

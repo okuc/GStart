@@ -68,14 +68,14 @@ pnpm tauri build --bundles nsis     # 只打 NSIS，跳过需要 WiX 的 MSI
 
 | 形式 | 产物 | 适用 |
 |------|------|------|
-| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.4.7_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
-| 便携版 | `release/GStart-1.4.7-x64-portable.zip` | 解压即用，数据留在程序目录 |
+| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.4.8_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
+| 便携版 | `release/GStart-1.4.8-x64-portable.zip` | 解压即用，数据留在程序目录 |
 
 便携版打包（不依赖 NSIS，可随时重新生成）：
 
 ```bash
-mkdir -p release/GStart-1.4.7-portable
-cp src-tauri/target/release/gstart.exe release/GStart-1.4.7-portable/
+mkdir -p release/GStart-1.4.8-portable
+cp src-tauri/target/release/gstart.exe release/GStart-1.4.8-portable/
 # 附一份 README.txt 说明解压位置、迁移方式与卸载步骤，再压成 zip
 ```
 
@@ -124,6 +124,14 @@ GStart/
 
 ## 版本历史
 
+- **v1.4.8** - 同类可用性问题排查
+  - 面板记忆已覆盖全部界面状态：`viewMode`/皮肤/天气城市/记事本/收集箱此前均已持久化，
+    无遗漏；本次确认无需再改
+  - 「立即备份」加即时提示「正在备份…」与防重复点击（`backup_now` 走 VACUUM INTO，库大时会等）
+  - 「刷新网站图标」加进行中提示，成功/失败改用统一 toast，去掉 WebView 里不可靠的 `alert`
+  - 标题栏设置菜单点空白处自动收起（与底部功能菜单行为一致）
+  - 删除标签被拒、批量导入结果两处 `alert` 改为 toast
+  - 危险操作的 `confirm`（删分组/标签/备份恢复/清空收集）保留——属于必要的二次确认
 - **v1.4.7** - 面板记忆 / 回收站反馈 / 菜单悬停展开
   - 记住上次打开的标签页：`activeTabId` 写入 config，启动时恢复；标签被删则回退到第一个
   - 清空回收站不再「点了没反应」：后端移到后台线程执行（不再占住命令通道），

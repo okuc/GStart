@@ -71,6 +71,18 @@ export default function TitleBar() {
     setShowMenu(!showMenu);
   };
 
+  // 设置菜单：点击菜单外任意处关闭（和功能菜单一致，避免菜单一直挂着）
+  useEffect(() => {
+    if (!showMenu) return;
+    const onDown = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest(".titlebar-menu, .titlebar-btn[title='设置']")) {
+        setShowMenu(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [showMenu]);
+
   const handleMouseDown = async (e: React.MouseEvent) => {
     // Only drag on left mouse button, and not on buttons or menus or dialogs
     if (e.button !== 0) return;

@@ -220,19 +220,19 @@ pnpm test:coverage
 - 代码覆盖率 > 70%（stores层）
 - 无测试警告或错误
 
-### 3.3 当前实际规模（v1.3.0）
+### 3.3 当前实际规模（v1.4.0）
 
 上面的用例表是 v1.0.0 阶段的快照，后续功能补齐后测试已扩展到：
 
 | 范围 | 命令 | 规模 | 结果 |
 |------|------|------|------|
-| 前端单元/组件 | `pnpm test` | 13 个文件 / **141** 用例 | 全通过 |
-| 后端单元 | `cargo test --offline` | **66** passed / 3 ignored | 全通过 |
-| 前端构建 | `pnpm build` | 102 模块 | 通过，无警告 |
-| 可执行产物 | `cargo build --offline` | — | 成功（`target/debug/gstart.exe`） |
+| 前端单元/组件 | `pnpm test` | 15 个文件 / **156** 用例 | 全通过 |
+| 后端单元 | `cargo test --offline` | **87** passed / 5 ignored | 全通过 |
+| 前端构建 | `pnpm build` | 107 模块 | 通过，无警告 |
+| 可执行产物 | `pnpm tauri build --bundles nsis` | — | 成功（`release/gstart.exe` + NSIS 安装包） |
 
-**后端 3 个 ignored 用例**：图标提取（`counts_and_extracts_indexed_icons`）与 GDI 绘制相关，
-需要真实交互式桌面才能执行；在沙箱/无桌面会话中按设计跳过，不算失败。
+**后端 5 个 ignored 用例**：图标提取与 GDI 绘制相关（需真实交互式桌面），
+以及 2 个读取本机 `User50` 真实数据的 VStart 端到端用例（无数据时按设计跳过）。
 
 **维护约定**：本文件的用例表只用于说明"测试覆盖了哪些场景"，具体数量以 `pnpm test` /
 `cargo test` 的实际输出为准，不必每次改动都同步这张表。

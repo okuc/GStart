@@ -24,7 +24,8 @@ describe("AboutDialog", () => {
 
   it("显示版本号", () => {
     render(<AboutDialog onClose={onClose} />);
-    expect(screen.getByText("版本 1.3.0")).toBeInTheDocument();
+    // 只校验格式，避免每次升版本都要改测试
+    expect(screen.getByText(/^版本 \d+\.\d+\.\d+$/)).toBeInTheDocument();
   });
 
   it("显示功能列表", () => {

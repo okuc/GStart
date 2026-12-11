@@ -661,6 +661,9 @@ pub struct ImportOptions {
     /// 导入前先清掉上一次导入的数据（分组/标签/条目 id 都以 `*-vstart-` 开头）
     #[serde(default)]
     pub replace_previous: bool,
+    /// 把安装目录下的目标路径存成 `./` 相对形式；换机器/挪目录后改一次基准即可继续用
+    #[serde(default)]
+    pub relative_paths: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1018,10 +1021,37 @@ pub fn import_vstart(
     // 图标必须在写库前补上：导入走的是后端批量插入，不会经过前端的 extract_icon
     let icons_filled = fill_icons(&mut plan.shortcuts);
 
+    // 相对化放在提取图标之后：fill_icons 要用绝对路径才能取到图标；
+    // 转成 ./ 形式后再写库，启动时由 launch_shortcut 按基准目录还原。
+    let mut relativized = 0usize;
+    if options.relative_paths {
+        for shortcut in plan.shortcuts.iter_mut() {
+            if let Some(rel) = crate::paths::to_relative(&shortcut.target, &options.install_dir) {
+                shortcut.target = rel;
+                relativized += 1;
+            }
+            if let Some(wd) = shortcut.work_dir.clone() {
+                if let Some(rel) = crate::paths::to_relative(&wd, &options.install_dir) {
+                    shortcut.work_dir = Some(rel);
+                }
+            }
+        }
+    }
+
     {
         let mut db = state.db.lock().map_err(|e| e.to_string())?;
         db.insert_import_batch(&plan.tabs, &plan.groups, &plan.shortcuts)
             .map_err(|e| format!("写入数据库失败：{e}"))?;
+        // 基准目录设为本次的 VStart 安装目录；相对目标靠它解析。
+        // 用户在设置里改这个目录即可整体搬家。
+        if options.relative_paths {
+            db.set_config("relativeBaseDir", options.install_dir.trim())
+                .map_err(|e| format!("保存相对路径基准目录失败：{e}"))?;
+        }
+    }
+
+    if relativized > 0 {
+        messages.push(format!("{relativized} 条目标已存为相对路径"));
     }
 
     if plan.skipped_missing > 0 {

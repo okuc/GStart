@@ -2,6 +2,8 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Shortcut } from "../../stores/shortcutStore";
+import { resolveRelativePath } from "../../lib/relativePath";
+import { useConfigStore } from "../../stores/configStore";
 import IconPickerDialog from "./IconPickerDialog";
 import "./ShortcutEditDialog.scss";
 
@@ -58,7 +60,8 @@ export default function ShortcutEditDialog({ shortcut, onSave, onClose }: Props)
     if (!target.trim()) return;
     setIconHint("提取中...");
     try {
-      const dataUrl = await invoke<string>("extract_icon", { path: target.trim() });
+      const baseDir = useConfigStore.getState().relativeBaseDir;
+      const dataUrl = await invoke<string>("extract_icon", { path: resolveRelativePath(target.trim(), baseDir) });
       if (typeof dataUrl === "string" && dataUrl.startsWith("data:image/")) {
         setIconCache(dataUrl);
         setIconHint("已提取");
@@ -226,7 +229,7 @@ export default function ShortcutEditDialog({ shortcut, onSave, onClose }: Props)
         </div>
         {showIconPicker && (
           <IconPickerDialog
-            path={target.trim()}
+            path={resolveRelativePath(target.trim(), useConfigStore.getState().relativeBaseDir)}
             onPick={(dataUrl) => { setIconCache(dataUrl); setIconHint("已选择"); }}
             onClose={() => setShowIconPicker(false)}
           />

@@ -80,7 +80,7 @@ export default function GroupPanel() {
     setOpenSub(null);
   };
 
-  /** 子菜单用 CSS 相对定位贴在按钮容器右侧，不需要读窗口尺寸 */
+  /** 子菜单用 CSS 相对定位贴在按钮容器左侧，主菜单始终固定不动，不需要读窗口尺寸 */
   const toggleSubmenu = (which: "io" | "sys") => {
     setOpenSub(openSub === which ? null : which);
   };
@@ -688,7 +688,7 @@ export default function GroupPanel() {
           >
             <button className="tool-btn menu-btn" title="菜单" onClick={() => { if (showMenu) closeMenu(); else setShowMenu(true); }}><Icon name="menu" size={17} /></button>
             {showMenu && (
-              <div className={`popup-menu ${openSub ? "shifted" : ""}`}>
+              <div className="popup-menu">
                 <div className="menu-item" onClick={() => { setShowSkin(true); closeMenu(); }}><Icon name="palette" size={14} /> 皮肤管理</div>
                 <div className="menu-item" onClick={() => { setShowHotkey(true); closeMenu(); }}><Icon name="keyboard" size={14} /> 热键设置</div>
                 <div className="menu-item" onClick={() => { setShowTask(true); closeMenu(); }}><Icon name="clock" size={14} /> 计划任务</div>
@@ -718,7 +718,7 @@ export default function GroupPanel() {
               </div>
             )}
 
-            {/* 右侧二级菜单：主菜单的兄弟节点，用 CSS 相对定位贴在旁边，不受滚动容器裁切 */}
+            {/* 二级菜单：主菜单的兄弟节点，CSS 定位贴在主菜单左侧，主菜单不动，不受滚动容器裁切 */}
             {showMenu && openSub && (
               <div className="popup-submenu">
                 {openSub === "io" ? (

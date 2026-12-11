@@ -52,7 +52,10 @@ describe("GroupPanel 功能菜单", () => {
       expect((sub as HTMLElement).style.bottom).toBe("");
     });
 
-    expect(document.querySelector(".popup-menu.shifted")).toBeTruthy();
+    // 子菜单展开时主菜单保持原位：既不加位移 class，也没有 inline right
+    const main = document.querySelector(".popup-menu") as HTMLElement;
+    expect(main.className).toBe("popup-menu");
+    expect(main.style.right).toBe("");
     expect(screen.getByText("从音速启动导入")).toBeInTheDocument();
   });
 
@@ -64,7 +67,7 @@ describe("GroupPanel 功能菜单", () => {
 
     fireEvent.click(screen.getByText("导入 / 导出"));
     expect(document.querySelector(".popup-submenu")).toBeNull();
-    expect(document.querySelector(".popup-menu.shifted")).toBeNull();
+    expect(document.querySelector(".popup-menu")).toBeTruthy();
   });
 
   it("鼠标悬停一级项即自动展开对应子菜单，无需点击", async () => {
@@ -74,7 +77,7 @@ describe("GroupPanel 功能菜单", () => {
     fireEvent.mouseEnter(screen.getByText("系统工具"));
     await waitFor(() => {
       expect(screen.getByText("锁定屏幕")).toBeInTheDocument();
-      expect(document.querySelector(".popup-menu.shifted")).toBeTruthy();
+      expect((document.querySelector(".popup-menu") as HTMLElement).className).toBe("popup-menu");
     });
   });
 });

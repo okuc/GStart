@@ -213,6 +213,16 @@
   flex: 0 0 auto;
 }
 
+.vs-relative-opt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-secondary, #666);
+  cursor: pointer;
+  margin-bottom: 6px;
+}
+
 .vs-link {
   background: none;
   border: none;

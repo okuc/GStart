@@ -333,11 +333,6 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 
-  /* 子菜单展开时主菜单左移，给右侧腾出第二列。
-     用固定偏移而非读窗口尺寸：WebView 里 innerWidth / 布局时序都不可靠。 */
-  &.shifted {
-    right: 140px;
-  }
 }
 
 .menu-item {
@@ -372,13 +367,14 @@
   font-size: 11px;
 }
 
-/* 右侧子菜单：主菜单的兄弟节点，绝对定位相对 menu-wrapper。
-   不进 portal、不读窗口尺寸，主菜单的 overflow 也裁不到它。
-   wrapper 贴窗口右边界，right:4px 让子菜单右边缘距窗口 10px。 */
+/* 子菜单：主菜单的兄弟节点，绝对定位相对 menu-wrapper。
+   主菜单固定 right:0、宽 144px，子菜单贴其左侧（right:148 = 144 + 4 间隙），
+   主菜单本身不位移。窗口默认 300px 宽时两列分别落在 [6,146] / [150,294]，都在视口内。
+   不进 portal、不读窗口尺寸，主菜单的 overflow 也裁不到它。 */
 .popup-submenu {
   position: absolute;
   bottom: 100%;
-  right: 4px;
+  right: 148px;
   margin-bottom: 4px;
   width: 140px;
   max-height: calc(100vh - 80px);

@@ -63,22 +63,26 @@ pub fn delete_shortcut(id: String, state: State<AppState>) -> Result<(), String>
 
 #[tauri::command]
 pub fn launch_shortcut(id: String, run_type: Option<String>, state: State<AppState>) -> Result<(), String> {
-    let s = {
+    let (mut effective, base_dir) = {
         let db = state.db.lock().map_err(|e| e.to_string())?;
         let shortcut = db.get_shortcut_by_id(&id).map_err(|e| e.to_string())?
             .ok_or_else(|| format!("Shortcut not found: {id}"))?;
         db.increment_use_count(&id).map_err(|e| e.to_string())?;
-        shortcut
+        let base = crate::paths::base_dir(&db);
+        (shortcut, base)
     }; // 启动外部程序前释放数据库锁，避免子进程/事件回调阻塞其他命令
 
     // Allow caller to override run_type (e.g. "admin" for "Run as administrator")
-    let effective = if let Some(rt) = run_type {
-        let mut s2 = s.clone();
-        s2.run_type = rt;
-        s2
-    } else {
-        s
-    };
+    if let Some(rt) = run_type {
+        effective.run_type = rt;
+    }
+
+    // `./` 开头的相对路径按基准目录（VStart 安装目录）还原成绝对路径。
+    // URL / 绝对路径 / 系统命令不带前缀，走原样分支，零影响。
+    effective.target = crate::paths::resolve_stored(&effective.target, &base_dir);
+    if let Some(wd) = effective.work_dir.as_deref() {
+        effective.work_dir = Some(crate::paths::resolve_stored(wd, &base_dir));
+    }
 
     match effective.shortcut_type.as_str() {
         "url" => {

@@ -87,6 +87,12 @@ describe("configStore", () => {
       expect(useConfigStore.getState().activeTabId).toBe("tab-vstart-2");
       expect(invoke).toHaveBeenCalledWith("set_config", { key: "activeTabId", value: "tab-vstart-2" });
     });
+
+    it("setRelativeBaseDir 记住相对路径基准目录并保存", () => {
+      useConfigStore.getState().setRelativeBaseDir("D:\\VStart");
+      expect(useConfigStore.getState().relativeBaseDir).toBe("D:\\VStart");
+      expect(invoke).toHaveBeenCalledWith("set_config", { key: "relativeBaseDir", value: "D:\\VStart" });
+    });
   });
 
   describe("面板记忆", () => {

@@ -7,7 +7,6 @@
 //!
 //! 密码在库里是 DPAPI 密文，只有真正要注入时才解密，且不出现在前端。
 
-use crate::models::shortcut::Shortcut;
 use crate::AppState;
 use tauri::{Manager, State, WebviewUrl, WebviewWindowBuilder};
 
@@ -133,15 +132,19 @@ pub fn launch_login_shortcut(
     id: String,
     state: State<AppState>,
 ) -> Result<(), String> {
-    let shortcut: Shortcut = {
+    let (mut shortcut, base_dir) = {
         let db = state.db.lock().map_err(|e| e.to_string())?;
         let s = db
             .get_shortcut_by_id(&id)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("Shortcut not found: {id}"))?;
         db.increment_use_count(&id).map_err(|e| e.to_string())?;
-        s
+        let base = crate::paths::base_dir(&db);
+        (s, base)
     };
+
+    // 相对目标（./）按基准目录还原，和普通启动保持一致
+    shortcut.target = crate::paths::resolve_stored(&shortcut.target, &base_dir);
 
     let mode = shortcut.login_mode.as_deref().unwrap_or("none");
     if mode == "none" {

@@ -68,14 +68,14 @@ pnpm tauri build --bundles nsis     # 只打 NSIS，跳过需要 WiX 的 MSI
 
 | 形式 | 产物 | 适用 |
 |------|------|------|
-| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.3.0_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
-| 便携版 | `release/GStart-1.3.0-x64-portable.zip` | 解压即用，数据留在程序目录 |
+| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.4.0_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
+| 便携版 | `release/GStart-1.4.0-x64-portable.zip` | 解压即用，数据留在程序目录 |
 
 便携版打包（不依赖 NSIS，可随时重新生成）：
 
 ```bash
-mkdir -p release/GStart-1.3.0-portable
-cp src-tauri/target/release/gstart.exe release/GStart-1.3.0-portable/
+mkdir -p release/GStart-1.4.0-portable
+cp src-tauri/target/release/gstart.exe release/GStart-1.4.0-portable/
 # 附一份 README.txt 说明解压位置、迁移方式与卸载步骤，再压成 zip
 ```
 
@@ -124,13 +124,17 @@ GStart/
 
 ## 版本历史
 
+- **v1.4.0** - 老用户数据迁移版本
+  - 新增「从音速启动导入」：逆向其 Base62 私有编码（62 项特殊字符表 + 位运算 + GBK 输出），
+    直接读取 VStart 5.x 的 `User50` 数据，分组、启动参数、工作目录一次性迁移；
+    自动探测安装目录、分组可勾选、失效项默认跳过、内置系统动作单独统计，
+    路径变量（安装目录/当年系统盘/用户目录）按当前机器重新映射且盘符可调
+  - 导出配置/导入配置改用统一 toast 提示，导出成功时直接给出文件路径
 - **v1.3.0** - 对齐 VStart 5.7 的功能补齐版本
   - 新增皮肤包体系：JSON 格式、导入/导出、从链接安装、删除，存放在 `data/skins/`
   - 新增网址快速登录：独立登录窗口 + 注入填充脚本，密码经 Windows DPAPI 加密落库
   - 计划任务新增「联网时」（断网→联网边沿触发）与「指定日期」（支持每年重复）
   - 新增版本更新检查：可配置 manifest 地址，逐段数字比对版本号
-  - 新增「从音速启动导入」：解析 VStart 5.x 的 Base62 私有编码（GBK 输出），
-    连同分组、启动参数、工作目录一次性迁移，失效项自动跳过、内置系统动作单独统计
   - 重构 HTTP 请求为共享模块，favicon 抓取与皮肤包下载复用同一套 WinHTTP 实现
 - **v1.2.0** - 完整性与稳定性加固版本
   - 新增 EXE/文件/文件夹图标提取与缓存，快捷方式可自动显示真实图标

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import "./CalendarWidget.scss";
+import Icon from "../common/Icon";
 
 interface Props {
   onClose: () => void;
@@ -38,7 +39,7 @@ export default function CalendarWidget({ onClose }: Props) {
             {year}年 {monthNames[month]}
           </span>
           <button onClick={nextMonth}>&gt;</button>
-          <button className="close-btn" onClick={onClose}>✕</button>
+          <button className="close-btn" aria-label="关闭" onClick={onClose}><Icon name="x" size={13} /></button>
         </div>
         <div className="calendar-grid">
           {dayNames.map((d) => (

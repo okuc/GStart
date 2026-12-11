@@ -50,7 +50,10 @@
   text-align: center;
 
   .about-logo {
-    font-size: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--primary-color, #4a90d9);
     margin-bottom: 8px;
   }
 
@@ -91,6 +94,9 @@
     text-align: left;
 
     .feature-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
       font-size: 11px;
       color: var(--text, #333);
       padding: 4px 8px;

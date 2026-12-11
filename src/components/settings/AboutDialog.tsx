@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import Icon from "../common/Icon";
 import "./AboutDialog.scss";
 
 interface Props {
@@ -16,7 +17,7 @@ interface UpdateCheckResult {
 }
 
 export default function AboutDialog({ onClose }: Props) {
-  const [version, setVersion] = useState("1.4.1");
+  const [version, setVersion] = useState("1.4.2");
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<UpdateCheckResult | null>(null);
   const [error, setError] = useState("");
@@ -48,10 +49,10 @@ export default function AboutDialog({ onClose }: Props) {
       <div className="about-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="about-header">
           <h3>关于 极速启动</h3>
-          <button className="close-btn" onClick={onClose}>✕</button>
+          <button className="close-btn" aria-label="关闭" onClick={onClose}><Icon name="x" size={14} /></button>
         </div>
         <div className="about-body">
-          <div className="about-logo">🚀</div>
+          <div className="about-logo"><Icon name="zap" size={40} strokeWidth={1.3} /></div>
           <div className="about-title">极速启动</div>
           <div className="about-subtitle">GStart - 桌面快速启动工具</div>
           <div className="about-version">版本 {version}</div>
@@ -60,14 +61,14 @@ export default function AboutDialog({ onClose }: Props) {
             致敬经典 VStart5 桌面快速启动工具
           </div>
           <div className="about-features">
-            <div className="feature-item">📱 快捷方式管理</div>
-            <div className="feature-item">📁 分组管理</div>
-            <div className="feature-item">🎨 皮肤系统</div>
-            <div className="feature-item">⌨️ 全局热键</div>
-            <div className="feature-item">🔒 程序锁定</div>
-            <div className="feature-item">⏰ 计划任务</div>
-            <div className="feature-item">🌤️ 天气日历</div>
-            <div className="feature-item">📝 记事本</div>
+            <div className="feature-item"><Icon name="monitor" size={13} /> 快捷方式管理</div>
+            <div className="feature-item"><Icon name="folder" size={13} /> 分组管理</div>
+            <div className="feature-item"><Icon name="palette" size={13} /> 皮肤系统</div>
+            <div className="feature-item"><Icon name="keyboard" size={13} /> 全局热键</div>
+            <div className="feature-item"><Icon name="lock" size={13} /> 程序锁定</div>
+            <div className="feature-item"><Icon name="clock" size={13} /> 计划任务</div>
+            <div className="feature-item"><Icon name="sunCloud" size={13} /> 天气日历</div>
+            <div className="feature-item"><Icon name="note" size={13} /> 记事本</div>
           </div>
 
           <div className="about-update">

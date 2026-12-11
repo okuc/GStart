@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import "./CollectorWidget.scss";
+import Icon from "../common/Icon";
 
 interface Props {
   onClose: () => void;
@@ -75,9 +76,9 @@ export default function CollectorWidget({ onClose }: Props) {
         <div className="collector-header">
           <h3>收集面板</h3>
           <div className="collector-actions">
-            <button onClick={handlePaste} title="从剪贴板粘贴">📋 粘贴</button>
-            <button onClick={handleClear} title="清空">🗑️ 清空</button>
-            <button className="close-btn" onClick={onClose}>✕</button>
+            <button onClick={handlePaste} title="从剪贴板粘贴"><Icon name="clipboard" size={13} /> 粘贴</button>
+            <button onClick={handleClear} title="清空"><Icon name="trash" size={13} /> 清空</button>
+            <button className="close-btn" aria-label="关闭" onClick={onClose}><Icon name="x" size={13} /></button>
           </div>
         </div>
         <div className="collector-input">
@@ -100,8 +101,8 @@ export default function CollectorWidget({ onClose }: Props) {
                   {item.length > 100 ? item.slice(0, 100) + "..." : item}
                 </div>
                 <div className="collector-item-actions">
-                  <button onClick={() => handleCopy(item)} title="复制">📋</button>
-                  <button onClick={() => handleDelete(index)} title="删除">✕</button>
+                  <button onClick={() => handleCopy(item)} title="复制"><Icon name="clipboard" size={12} /></button>
+                  <button onClick={() => handleDelete(index)} title="删除"><Icon name="x" size={12} /></button>
                 </div>
               </div>
             ))

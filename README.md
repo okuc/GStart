@@ -68,14 +68,14 @@ pnpm tauri build --bundles nsis     # 只打 NSIS，跳过需要 WiX 的 MSI
 
 | 形式 | 产物 | 适用 |
 |------|------|------|
-| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.4.1_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
-| 便携版 | `release/GStart-1.4.1-x64-portable.zip` | 解压即用，数据留在程序目录 |
+| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.4.2_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
+| 便携版 | `release/GStart-1.4.2-x64-portable.zip` | 解压即用，数据留在程序目录 |
 
 便携版打包（不依赖 NSIS，可随时重新生成）：
 
 ```bash
-mkdir -p release/GStart-1.4.1-portable
-cp src-tauri/target/release/gstart.exe release/GStart-1.4.1-portable/
+mkdir -p release/GStart-1.4.2-portable
+cp src-tauri/target/release/gstart.exe release/GStart-1.4.2-portable/
 # 附一份 README.txt 说明解压位置、迁移方式与卸载步骤，再压成 zip
 ```
 
@@ -124,6 +124,13 @@ GStart/
 
 ## 版本历史
 
+- **v1.4.2** - 界面图标统一为线性图标
+  - 界面上的 emoji 图标（工具栏、功能菜单、分组箭头、标题栏、快捷方式占位）全部替换为
+    内置线性图标：24 视框、1.6 描边、跟随文字色，深浅皮肤都能自适应，不再有彩色卡通感
+  - 「修改标签图标」从手输 emoji 改为图标选择器，可选 26 个分类图标
+  - 数据库里已有的 emoji 图标自动映射（💻→显示器、📁→文件夹、🌐→地球…），旧数据无需迁移
+  - 图标全部内联，不引第三方图标库、不发网络请求；配套 `docs/icon-preview.html` 可预览全集
+  - 天气卡片的晴/云/雨符号保留（国际通用天气符号，具象表达优于抽象线条）
 - **v1.4.1** - 修复导入的层级、图标与分组切换
   - **二级分组**：`.vst` 里 `+标题` 行其实是二级分组标题（同一套私有编码，`+` 不参与配对），
     之前当成内部标记丢掉，导致一个分类下所有条目堆进同一组。现在解析为

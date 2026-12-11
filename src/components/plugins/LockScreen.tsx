@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { hashPassword, verifyPassword } from "../../lib/password";
 import "./LockScreen.scss";
+import Icon from "../common/Icon";
 
 interface Props {
   onUnlock: () => void;
@@ -68,7 +69,7 @@ export default function LockScreen({ onUnlock, mode = "auto" }: Props) {
   return (
     <div className="lock-screen">
       <div className="lock-box">
-        <div className="lock-icon">🔒</div>
+        <div className="lock-icon"><Icon name="lock" size={44} strokeWidth={1.3} /></div>
         <h3>{isSetting ? "设置程序锁密码" : "程序已锁定"}</h3>
         <input
           type="password"

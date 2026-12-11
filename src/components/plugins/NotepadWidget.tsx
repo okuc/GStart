@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import "./NotepadWidget.scss";
+import Icon from "../common/Icon";
 
 interface Props {
   onClose: () => void;
@@ -46,7 +47,7 @@ export default function NotepadWidget({ onClose }: Props) {
             <button className="save-btn" onClick={handleSave} disabled={saved}>
               {saved ? "已保存" : "保存"}
             </button>
-            <button className="close-btn" onClick={onClose}>✕</button>
+            <button className="close-btn" aria-label="关闭" onClick={onClose}><Icon name="x" size={13} /></button>
           </div>
         </div>
         <textarea

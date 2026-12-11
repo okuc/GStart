@@ -42,7 +42,15 @@
 }
 
 .shortcut-emoji {
-  font-size: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary, #8a8f99);
+
+  svg {
+    width: 30px;
+    height: 30px;
+  }
 }
 
 .shortcut-name {
@@ -66,8 +74,9 @@
   height: 28px;
 }
 
-.view-small .shortcut-emoji {
-  font-size: 16px;
+.view-small .shortcut-emoji svg {
+  width: 22px;
+  height: 22px;
 }
 
 .view-small .shortcut-name {
@@ -86,8 +95,9 @@
   flex-shrink: 0;
 }
 
-.view-list .shortcut-emoji {
-  font-size: 14px;
+.view-list .shortcut-emoji svg {
+  width: 16px;
+  height: 16px;
 }
 
 .view-list .shortcut-name {

@@ -68,14 +68,14 @@ pnpm tauri build --bundles nsis     # 只打 NSIS，跳过需要 WiX 的 MSI
 
 | 形式 | 产物 | 适用 |
 |------|------|------|
-| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.4.3_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
-| 便携版 | `release/GStart-1.4.3-x64-portable.zip` | 解压即用，数据留在程序目录 |
+| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.4.4_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
+| 便携版 | `release/GStart-1.4.4-x64-portable.zip` | 解压即用，数据留在程序目录 |
 
 便携版打包（不依赖 NSIS，可随时重新生成）：
 
 ```bash
-mkdir -p release/GStart-1.4.3-portable
-cp src-tauri/target/release/gstart.exe release/GStart-1.4.3-portable/
+mkdir -p release/GStart-1.4.4-portable
+cp src-tauri/target/release/gstart.exe release/GStart-1.4.4-portable/
 # 附一份 README.txt 说明解压位置、迁移方式与卸载步骤，再压成 zip
 ```
 
@@ -124,6 +124,14 @@ GStart/
 
 ## 版本历史
 
+- **v1.4.4** - 功能菜单整理
+  - **修一个看不到菜单的 bug**：原来的功能菜单有 25 项、高约 844px，而窗口默认只有 600px。
+    菜单从底部向上展开，最上面 7 项（皮肤管理…导入配置）被裁到窗口外，且没有滚动条翻回去
+  - 把「批量导入快捷方式 / 从音速启动导入 / 导入配置 / 导出配置」收进 **导入 / 导出** 子菜单，
+    「锁定屏幕 / 睡眠 / 休眠 / 音视频 / 注销重启关机」等 14 项收进 **系统工具** 子菜单
+  - 主菜单从 25 项减到 9 项，一屏放得下；子菜单点击展开（内联，同一时刻只开一个），
+    并保留 `max-height` + 滚动作为兜底
+  - 不用左侧 flyout：主菜单贴右边界，300px 宽的窗口横向放不下
 - **v1.4.3** - 应用图标
   - 换掉 Tauri 默认图标，改为自绘的圆角方形 + 闪电标（几何路径，非拼贴），
     配色沿用主色 `#4a90d9` 的深浅渐变，任务栏、桌面、开始菜单、安装包统一

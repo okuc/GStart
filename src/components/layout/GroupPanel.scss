@@ -328,6 +328,10 @@
   padding: 4px 0;
   z-index: 1000;
   margin-bottom: 4px;
+  /* 菜单项较多，窗口默认仅 600px 高：超出时滚动，避免顶部跑出窗口 */
+  max-height: calc(100vh - 70px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .menu-item {
@@ -342,6 +346,20 @@
   &:hover {
     background: var(--hover-bg, #e8f0fe);
   }
+}
+
+/* 可展开项（导入/导出）：点击在下方缩进展开。
+   不用左侧 flyout——主菜单贴右边界且窗口默认仅 300px 宽，横向放不下。 */
+.menu-item.has-submenu {
+  .submenu-arrow {
+    margin-left: auto;
+    color: var(--text-secondary, #999999);
+  }
+}
+
+.menu-item.submenu-item {
+  padding-left: 34px;
+  font-size: 12px;
 }
 
 .menu-icon {

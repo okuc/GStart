@@ -68,14 +68,14 @@ pnpm tauri build --bundles nsis     # 只打 NSIS，跳过需要 WiX 的 MSI
 
 | 形式 | 产物 | 适用 |
 |------|------|------|
-| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.4.2_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
-| 便携版 | `release/GStart-1.4.2-x64-portable.zip` | 解压即用，数据留在程序目录 |
+| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.4.3_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
+| 便携版 | `release/GStart-1.4.3-x64-portable.zip` | 解压即用，数据留在程序目录 |
 
 便携版打包（不依赖 NSIS，可随时重新生成）：
 
 ```bash
-mkdir -p release/GStart-1.4.2-portable
-cp src-tauri/target/release/gstart.exe release/GStart-1.4.2-portable/
+mkdir -p release/GStart-1.4.3-portable
+cp src-tauri/target/release/gstart.exe release/GStart-1.4.3-portable/
 # 附一份 README.txt 说明解压位置、迁移方式与卸载步骤，再压成 zip
 ```
 
@@ -124,6 +124,12 @@ GStart/
 
 ## 版本历史
 
+- **v1.4.3** - 应用图标
+  - 换掉 Tauri 默认图标，改为自绘的圆角方形 + 闪电标（几何路径，非拼贴），
+    配色沿用主色 `#4a90d9` 的深浅渐变，任务栏、桌面、开始菜单、安装包统一
+  - 源文件保留在 `src-tauri/icons/app-icon.svg`，改动后执行
+    `pnpm tauri icon src-tauri/icons/app-icon.svg -o src-tauri/icons` 即可重新生成全套
+  - 顺带补上 `public/favicon.ico`（`index.html` 早就引用了但文件一直缺失）
 - **v1.4.2** - 界面图标统一为线性图标
   - 界面上的 emoji 图标（工具栏、功能菜单、分组箭头、标题栏、快捷方式占位）全部替换为
     内置线性图标：24 视框、1.6 描边、跟随文字色，深浅皮肤都能自适应，不再有彩色卡通感

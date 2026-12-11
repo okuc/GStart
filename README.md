@@ -68,14 +68,14 @@ pnpm tauri build --bundles nsis     # 只打 NSIS，跳过需要 WiX 的 MSI
 
 | 形式 | 产物 | 适用 |
 |------|------|------|
-| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.4.8_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
-| 便携版 | `release/GStart-1.4.8-x64-portable.zip` | 解压即用，数据留在程序目录 |
+| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.4.9_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
+| 便携版 | `release/GStart-1.4.9-x64-portable.zip` | 解压即用，数据留在程序目录 |
 
 便携版打包（不依赖 NSIS，可随时重新生成）：
 
 ```bash
-mkdir -p release/GStart-1.4.8-portable
-cp src-tauri/target/release/gstart.exe release/GStart-1.4.8-portable/
+mkdir -p release/GStart-1.4.9-portable
+cp src-tauri/target/release/gstart.exe release/GStart-1.4.9-portable/
 # 附一份 README.txt 说明解压位置、迁移方式与卸载步骤，再压成 zip
 ```
 
@@ -124,6 +124,12 @@ GStart/
 
 ## 版本历史
 
+- **v1.4.9** - 相对路径支持 / 菜单位置
+  - 快捷方式目标支持 `./` 相对路径（相对「基准目录」，默认取 VStart 安装目录）：
+    启动、图标提取均按基准目录还原；不带前缀的路径完全兼容，无需迁移
+  - 音速启动导入新增「目标存为相对路径」选项；勾选时自动把安装目录设为基准
+  - 设置新增「相对路径基准目录」（可输入或浏览）：VStart 整体搬家后改一次即可
+  - 二级菜单展开时主菜单不再左移，改为子菜单在主菜单左侧展开
 - **v1.4.8** - 同类可用性问题排查
   - 面板记忆已覆盖全部界面状态：`viewMode`/皮肤/天气城市/记事本/收集箱此前均已持久化，
     无遗漏；本次确认无需再改

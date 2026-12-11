@@ -17,6 +17,8 @@ interface ConfigState {
   sortMode: "manual" | "usage" | "name";
   /** 当前选中的标签页 id：记住上次打开的面板，重启后恢复 */
   activeTabId: string;
+  /** 相对路径基准目录：目标以 ./ 开头时相对它解析（VStart 安装目录） */
+  relativeBaseDir: string;
   /** 每天启动时自动备份数据库 */
   autoBackup: boolean;
   /** 程序锁密码（存的是 sha256:xxx，空串表示未设置） */
@@ -36,6 +38,7 @@ interface ConfigState {
   setUiScale: (scale: number) => void;
   setSortMode: (mode: "manual" | "usage" | "name") => void;
   setActiveTabId: (id: string) => void;
+  setRelativeBaseDir: (dir: string) => void;
   setShowInTray: (enabled: boolean) => Promise<void>;
   setAutoBackup: (enabled: boolean) => void;
   setAutostart: (enabled: boolean) => Promise<void>;
@@ -73,13 +76,14 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
   uiScale: 1,
   sortMode: "manual",
   activeTabId: "",
+  relativeBaseDir: "",
   autoBackup: true,
   lockPassword: "",
   autostart: false,
   autostartError: "",
 
   loadConfig: async () => {
-    const [theme, opacity, dockPosition, autoHide, alwaysOnTop, hideDelay, tabViewMode, lockPassword, uiScale, sortMode, activeTabId, showInTray, autoBackup] =
+    const [theme, opacity, dockPosition, autoHide, alwaysOnTop, hideDelay, tabViewMode, lockPassword, uiScale, sortMode, activeTabId, showInTray, autoBackup, relativeBaseDir] =
       await Promise.all([
         loadConfigValue("theme", "classic-blue"),
         loadConfigValue("opacity", "1.0"),
@@ -94,6 +98,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
         loadConfigValue("activeTabId", ""),
         loadConfigValue("showInTray", "true"),
         loadConfigValue("autoBackup", "true"),
+        loadConfigValue("relativeBaseDir", ""),
       ]);
 
     set({
@@ -109,6 +114,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
       sortMode: (["manual", "usage", "name"].includes(sortMode) ? sortMode : "manual") as
         | "manual" | "usage" | "name",
       activeTabId,
+      relativeBaseDir,
       showInTray: showInTray !== "false",
       autoBackup: autoBackup !== "false",
     });
@@ -196,6 +202,11 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
   setActiveTabId: (activeTabId) => {
     set({ activeTabId });
     saveConfigValue("activeTabId", activeTabId);
+  },
+
+  setRelativeBaseDir: (relativeBaseDir) => {
+    set({ relativeBaseDir });
+    saveConfigValue("relativeBaseDir", relativeBaseDir);
   },
 
   setAutoBackup: (autoBackup) => {

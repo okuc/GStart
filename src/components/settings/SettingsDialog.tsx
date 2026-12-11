@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
 import { useConfigStore } from "../../stores/configStore";
 import { useHotkeyStore } from "../../stores/hotkeyStore";
 import LockScreen from "../plugins/LockScreen";
@@ -24,8 +25,8 @@ function formatKeyCombo(combo: string): string {
 export default function SettingsDialog({ onClose, onOpenHotkey }: Props) {
   const {
     opacity, dockPosition, autoHide, alwaysOnTop, hideDelay, uiScale, showInTray, autoBackup,
-    autostart, autostartError, lockPassword,
-    setOpacity, setDockPosition, setAutoHide, setAlwaysOnTop, setHideDelay, setAutostart, setUiScale, setShowInTray, setAutoBackup,
+    autostart, autostartError, lockPassword, relativeBaseDir,
+    setOpacity, setDockPosition, setAutoHide, setAlwaysOnTop, setHideDelay, setAutostart, setUiScale, setShowInTray, setAutoBackup, setRelativeBaseDir,
   } = useConfigStore();
   const { hotkeys } = useHotkeyStore();
   const toggleHotkey = hotkeys.find(h => h.actionType === "toggle_window" && h.enabled);
@@ -43,6 +44,15 @@ export default function SettingsDialog({ onClose, onOpenHotkey }: Props) {
       .catch(() => {});
     return 0;
   });
+
+  const handleBrowseBaseDir = async () => {
+    try {
+      const picked = await open({ directory: true, multiple: false, title: "选择相对路径基准目录（VStart 安装目录）" });
+      if (typeof picked === "string" && picked) setRelativeBaseDir(picked);
+    } catch (err) {
+      setBackupMessage(`选择目录失败：${err}`);
+    }
+  };
 
   const handleSaveManifest = async () => {
     try {
@@ -232,6 +242,24 @@ export default function SettingsDialog({ onClose, onOpenHotkey }: Props) {
               </div>
             </div>
             {backupMessage && <div className="settings-hint">{backupMessage}</div>}
+          </div>
+
+          <div className="settings-group">
+            <label>相对路径基准目录</label>
+            <div className="settings-row">
+              <input
+                type="text"
+                className="settings-input"
+                value={relativeBaseDir}
+                onChange={(e) => setRelativeBaseDir(e.target.value)}
+                placeholder="留空则不启用相对路径"
+              />
+              <button className="settings-action" onClick={handleBrowseBaseDir}>浏览…</button>
+            </div>
+            <div className="settings-hint">
+              以 ./ 开头的目标相对此目录解析。音速启动导入勾选「目标存为相对路径」后自动设为安装目录；
+              VStart 整体搬家后改这里即可，无需逐条修改。
+            </div>
           </div>
 
           <div className="settings-group">

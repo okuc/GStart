@@ -3,6 +3,7 @@ mod crypto;
 mod db;
 mod input_hook;
 mod models;
+mod paths;
 mod scheduler;
 
 use db::Database;

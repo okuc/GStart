@@ -86,6 +86,7 @@ export default function VStartImportDialog({ onClose }: Props) {
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set());
   const [skipMissing, setSkipMissing] = useState(true);
   const [replacePrevious, setReplacePrevious] = useState(true);
+  const [relativePaths, setRelativePaths] = useState(false);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -219,6 +220,7 @@ export default function VStartImportDialog({ onClose }: Props) {
           groups: Array.from(selected),
           skipMissing,
           replacePrevious,
+          relativePaths,
         },
       });
       await loadTabs();
@@ -356,6 +358,20 @@ export default function VStartImportDialog({ onClose }: Props) {
             </div>
 
             <div className="vs-advanced">
+              <label className="vs-relative-opt">
+                <input
+                  type="checkbox"
+                  checked={relativePaths}
+                  onChange={(e) => setRelativePaths(e.target.checked)}
+                />
+                目标存为相对路径（相对安装目录）
+              </label>
+              {relativePaths && (
+                <p className="vs-hint">
+                  勾选后目标以 ./ 开头保存；VStart 目录整体搬家后，
+                  只需在「设置 → 相对路径基准目录」改一次路径即可继续启动。
+                </p>
+              )}
               <button className="vs-link" onClick={() => setShowRoots((v) => !v)}>
                 {showRoots ? "▾" : "▸"} 路径盘符映射（导入结果和预期不符时改这里）
               </button>

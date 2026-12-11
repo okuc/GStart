@@ -11,9 +11,11 @@ import { useTabStore } from "../../stores/tabStore";
 import { useConfigStore } from "../../stores/configStore";
 import ShortcutItem from "../shortcuts/ShortcutItem";
 import ImportDialog from "../shortcuts/ImportDialog";
+import VStartImportDialog from "../shortcuts/VStartImportDialog";
 import GroupPasswordDialog from "./GroupPasswordDialog";
 import InputDialog from "../common/InputDialog";
 import { onOpenDialog } from "../../lib/dialogBus";
+import { notifyError, toast } from "../../lib/toast";
 import SkinSelector from "../settings/SkinSelector";
 import HotkeySettings from "../settings/HotkeySettings";
 import TaskManager from "../settings/TaskManager";
@@ -56,6 +58,7 @@ export default function GroupPanel() {
   const [showSettings, setShowSettings] = useState(false);
   const [showPlugin, setShowPlugin] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [showVStartImport, setShowVStartImport] = useState(false);
   const [passwordDialog, setPasswordDialog] = useState<{ groupId: string; mode: "set" | "unlock" | "remove" } | null>(null);
   const [allShortcuts, setAllShortcuts] = useState<import("../../stores/shortcutStore").Shortcut[]>([]);
   const [pluginEnabled, setPluginEnabled] = useState<Record<string, boolean>>({});
@@ -366,8 +369,13 @@ export default function GroupPanel() {
     try {
       const data = await invoke<string>("export_data");
       const path = await save({ defaultPath: "gstart-backup.json", filters: [{ name: "JSON", extensions: ["json"] }] });
-      if (path) { await writeTextFile(path, data); alert("导出成功！"); }
-    } catch (err) { alert("导出失败：" + err); }
+      if (path) {
+        await writeTextFile(path, data);
+        toast(`已导出到 ${path}`, "success");
+      }
+    } catch (err) {
+      notifyError(err, "导出失败");
+    }
     setShowMenu(false);
   };
 
@@ -377,10 +385,13 @@ export default function GroupPanel() {
       if (path) {
         const json = await readTextFile(path as string);
         const count = await invoke<number>("import_data", { jsonText: json });
-        alert(`导入成功，共导入 ${count} 条数据`);
+        toast(`导入完成，共恢复 ${count} 条数据，即将刷新`, "success");
+        // 导入是整库覆盖，刷新才能让各 store 拿到新数据
         window.location.reload();
       }
-    } catch (err) { alert("导入失败：" + err); }
+    } catch (err) {
+      notifyError(err, "导入配置失败");
+    }
     setShowMenu(false);
   };
 
@@ -631,6 +642,7 @@ export default function GroupPanel() {
                 <div className="menu-item" onClick={() => { setShowPlugin(true); setShowMenu(false); }}>📦 插件管理</div>
                 <div className="menu-divider" />
                 <div className="menu-item" onClick={() => { setShowImport(true); setShowMenu(false); }}>📥 批量导入快捷方式</div>
+                <div className="menu-item" onClick={() => { setShowVStartImport(true); setShowMenu(false); }}>🔄 从音速启动导入</div>
                 <div className="menu-item" onClick={handleImport}>📥 导入配置</div>
                 <div className="menu-item" onClick={handleExport}>📤 导出配置</div>
                 <div className="menu-divider" />
@@ -790,6 +802,10 @@ export default function GroupPanel() {
           document.body,
         );
       })()}
+      {showVStartImport && createPortal(
+        <VStartImportDialog onClose={() => setShowVStartImport(false)} />,
+        document.body,
+      )}
       {showImport && createPortal(
         <ImportDialog
           onClose={() => setShowImport(false)}

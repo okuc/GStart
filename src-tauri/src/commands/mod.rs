@@ -12,4 +12,5 @@ pub mod system;
 pub mod tabs;
 pub mod update;
 pub mod tasks;
+pub mod vstart;
 pub mod window;

@@ -379,6 +379,63 @@ impl Database {
         Ok(())
     }
 
+    /// 批量导入（外部数据迁移）：分组与快捷方式在同一个事务里提交。
+    ///
+    /// 之所以单独开一个方法而不是循环调用 `insert_*`：导入几百条时逐条提交既慢，
+    /// 又会在中途失败时留下"导了一半"的脏数据。
+    pub fn insert_import_batch(&mut self, groups: &[Group], shortcuts: &[Shortcut]) -> SqlResult<()> {
+        let tx = self.conn.transaction()?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO groups (id, name, group_type, icon, sort_order, is_expanded, is_locked, password, bg_color, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            )?;
+            for g in groups {
+                stmt.execute(params![
+                    g.id,
+                    g.name,
+                    g.group_type,
+                    g.icon,
+                    g.sort_order,
+                    g.is_expanded as i32,
+                    g.is_locked as i32,
+                    g.password,
+                    g.bg_color,
+                    g.created_at,
+                ])?;
+            }
+        }
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO shortcuts (id, name, target, icon_path, icon_cache, args, work_dir, run_type, shortcut_type, group_id, sort_order, use_count, last_used, created_at, hotkey, note, login_mode, login_user, login_password) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+            )?;
+            for s in shortcuts {
+                stmt.execute(params![
+                    s.id,
+                    s.name,
+                    s.target,
+                    s.icon_path,
+                    s.icon_cache,
+                    s.args,
+                    s.work_dir,
+                    s.run_type,
+                    s.shortcut_type,
+                    s.group_id,
+                    s.sort_order,
+                    s.use_count,
+                    s.last_used,
+                    s.created_at,
+                    s.hotkey,
+                    s.note,
+                    s.login_mode,
+                    s.login_user,
+                    s.login_password,
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn update_shortcut(&self, id: &str, shortcut: &Shortcut) -> SqlResult<()> {
         self.conn.execute(
             "UPDATE shortcuts SET name=?1, target=?2, icon_path=?3, icon_cache=?4, args=?5, work_dir=?6, run_type=?7, shortcut_type=?8, group_id=?9, sort_order=?10, hotkey=?11, note=?12, login_mode=?13, login_user=?14, login_password=?15 WHERE id=?16",
@@ -1118,5 +1175,42 @@ mod tests {
 
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn import_batch_writes_groups_and_shortcuts_together() {
+        let mut db = test_db();
+        let groups = vec![make_group("g-imp", "导入的分组")];
+        let shortcuts = vec![
+            make_shortcut("s-imp-1", "甲", "g-imp"),
+            make_shortcut("s-imp-2", "乙", "g-imp"),
+        ];
+        db.insert_import_batch(&groups, &shortcuts).expect("批量导入应成功");
+
+        assert_eq!(db.get_all_groups().unwrap().len(), 1);
+        assert_eq!(db.get_shortcuts_by_group("g-imp").unwrap().len(), 2);
+    }
+
+    #[test]
+    fn import_batch_rolls_back_when_a_row_fails() {
+        let mut db = test_db();
+        db.insert_group(&make_group("g-existing", "原有分组")).unwrap();
+
+        let groups = vec![make_group("g-new", "新分组")];
+        // 第二条与第一条主键相同，必然失败
+        let shortcuts = vec![
+            make_shortcut("s-dup", "甲", "g-new"),
+            make_shortcut("s-dup", "乙", "g-new"),
+        ];
+        assert!(db.insert_import_batch(&groups, &shortcuts).is_err(), "重复主键应失败");
+
+        // 事务回滚：新分组不应残留，只剩原有的那个
+        let names: Vec<String> = db
+            .get_all_groups()
+            .unwrap()
+            .into_iter()
+            .map(|g| g.name)
+            .collect();
+        assert_eq!(names, vec!["原有分组".to_string()], "失败后不应留下半套数据");
     }
 }

@@ -143,21 +143,46 @@ struct RawEntry {
     work_dir: String,
 }
 
-fn parse_vst(path: &Path) -> Vec<RawEntry> {
+/// `.vst` 里的一个二级分组：`+` 开头的行是它的标题，
+/// 标题之后、下一个 `+` 之前的条目都属于它。
+#[derive(Debug, Clone, Default)]
+struct RawSection {
+    title: String,
+    entries: Vec<RawEntry>,
+}
+
+/// 解析二级分组标题行。
+///
+/// 标题同样用那套私有编码，只是**前面多了一个 `+`**——这个 `+` 不参与配对，
+/// 直接当成脏字符带上会让后续所有字符错位一个，解出来就是乱码
+/// （最初就是这么把标题误判成二进制垃圾、进而丢掉整个层级信息的）。
+fn parse_section_title(line: &str) -> String {
+    decode_field(line.trim_start_matches('+')).trim().to_string()
+}
+
+fn parse_vst(path: &Path) -> Vec<RawSection> {
     let Ok(lines) = read_text_lines(path) else {
         return Vec::new();
     };
-    let mut out = Vec::new();
+    let mut out: Vec<RawSection> = Vec::new();
     for (idx, line) in lines.iter().enumerate() {
-        if idx < 2 {
-            continue; // 表头 + `+` 密钥行
+        if idx == 0 {
+            continue; // `VStart50,日期,二级分组数,条目数`
         }
         let line = line.trim();
         if line.is_empty() {
             continue;
         }
-        // `+` 是内部标记行；`>3` 这类短标记行同样跳过
-        if line.starts_with('+') || (line.starts_with('>') && line.len() <= 4) {
+        // `+` 开头是二级分组标题——不是要跳过的标记，而是结构本身
+        if line.starts_with('+') {
+            out.push(RawSection {
+                title: parse_section_title(line),
+                entries: Vec::new(),
+            });
+            continue;
+        }
+        // `>3` 这类短标记行仍然跳过
+        if line.starts_with('>') && line.len() <= 4 {
             continue;
         }
         let parts: Vec<&str> = line.split(',').collect();
@@ -175,8 +200,16 @@ fn parse_vst(path: &Path) -> Vec<RawEntry> {
         if entry.name.is_empty() && entry.target.is_empty() {
             continue;
         }
-        out.push(entry);
+        // 首个 `+` 之前的条目（老版本数据没有标题行）归到一个无名分组
+        if out.is_empty() {
+            out.push(RawSection::default());
+        }
+        if let Some(last) = out.last_mut() {
+            last.entries.push(entry);
+        }
     }
+    // 空标题、空内容的分组没有导入价值
+    out.retain(|s| !s.entries.is_empty());
     out
 }
 
@@ -346,10 +379,21 @@ pub struct PreviewEntry {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PreviewSection {
+    pub name: String,
+    pub entries: Vec<PreviewEntry>,
+    pub usable: usize,
+}
+
+/// 一级分组：对应一个 `.vst`（`index.vsi` 里的名字，如「我的程序」）。
+/// 二级分组：`.vst` 内部的 `+标题` 分段（如「常用功能」「常用软件」）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PreviewGroup {
     pub name: String,
     pub icon_tag: String,
-    pub entries: Vec<PreviewEntry>,
+    pub sections: Vec<PreviewSection>,
+    pub total: usize,
     pub usable: usize,
 }
 
@@ -429,21 +473,51 @@ fn build_entry(raw: &RawEntry, ctx: &ResolveCtx) -> PreviewEntry {
     }
 }
 
+/// 把一个 `.vst` 的原始分段转成预览分类（一级分类 + 二级分组）。
+fn push_category(
+    groups: &mut Vec<PreviewGroup>,
+    name: &str,
+    tag: &str,
+    sections: Vec<RawSection>,
+    ctx: &ResolveCtx,
+) {
+    let sections: Vec<PreviewSection> = sections
+        .into_iter()
+        .map(|raw| {
+            let entries: Vec<PreviewEntry> =
+                raw.entries.iter().map(|e| build_entry(e, ctx)).collect();
+            let usable = entries.iter().filter(|e| e.problem.is_none()).count();
+            // 没有标题行的老数据，用一级分类名兜底，避免出现无名分组
+            let title = if raw.title.trim().is_empty() {
+                name.to_string()
+            } else {
+                raw.title.trim().to_string()
+            };
+            PreviewSection {
+                name: title,
+                entries,
+                usable,
+            }
+        })
+        .collect();
+    let total: usize = sections.iter().map(|s| s.entries.len()).sum();
+    let usable: usize = sections.iter().map(|s| s.usable).sum();
+    groups.push(PreviewGroup {
+        name: name.to_string(),
+        icon_tag: tag.to_string(),
+        sections,
+        total,
+        usable,
+    });
+}
+
 fn build_preview(user_dir: &Path, ctx: &ResolveCtx) -> Preview {
     let index = parse_index(user_dir);
     let mut groups: Vec<PreviewGroup> = Vec::new();
 
     for (name, tag) in &index {
-        let vst = user_dir.join(format!("{name}.vst"));
-        let raw_entries = parse_vst(&vst);
-        let entries: Vec<PreviewEntry> = raw_entries.iter().map(|e| build_entry(e, ctx)).collect();
-        let usable = entries.iter().filter(|e| e.problem.is_none()).count();
-        groups.push(PreviewGroup {
-            name: name.clone(),
-            icon_tag: tag.clone(),
-            entries,
-            usable,
-        });
+        let sections = parse_vst(&user_dir.join(format!("{name}.vst")));
+        push_category(&mut groups, name, tag, sections, ctx);
     }
 
     // index.vsi 缺失时，退化为"目录里有哪些 .vst"
@@ -458,22 +532,12 @@ fn build_preview(user_dir: &Path, ctx: &ResolveCtx) -> Preview {
                     .file_stem()
                     .map(|s| s.to_string_lossy().to_string())
                     .unwrap_or_default();
-                let entries: Vec<PreviewEntry> = parse_vst(&path)
-                    .iter()
-                    .map(|e| build_entry(e, ctx))
-                    .collect();
-                let usable = entries.iter().filter(|e| e.problem.is_none()).count();
-                groups.push(PreviewGroup {
-                    name,
-                    icon_tag: String::new(),
-                    entries,
-                    usable,
-                });
+                push_category(&mut groups, &name, "", parse_vst(&path), ctx);
             }
         }
     }
 
-    let total: usize = groups.iter().map(|g| g.entries.len()).sum();
+    let total: usize = groups.iter().map(|g| g.total).sum();
     let usable: usize = groups.iter().map(|g| g.usable).sum();
 
     Preview {
@@ -587,27 +651,34 @@ pub struct ImportOptions {
     pub vs_root: Option<String>,
     #[serde(default)]
     pub vu_root: Option<String>,
-    /// 只导入这些分组；为空表示全部
+    /// 只导入这些分组；为空表示全部。
+    /// 每项是 `一级分类\u{1}二级分组`，只给分类名表示该分类下全部分组。
     #[serde(default)]
     pub groups: Option<Vec<String>>,
     /// 跳过目标不存在的条目（网址与内置项不受影响）
     #[serde(default)]
     pub skip_missing: bool,
+    /// 导入前先清掉上一次导入的数据（分组/标签/条目 id 都以 `*-vstart-` 开头）
+    #[serde(default)]
+    pub replace_previous: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportReport {
+    pub tabs_created: usize,
     pub groups_created: usize,
     pub groups_merged: usize,
     pub shortcuts_created: usize,
+    pub icons_filled: usize,
     pub skipped_missing: usize,
     pub skipped_unsupported: usize,
     pub messages: Vec<String>,
 }
 
-/// 一次导入的计划：待写入的分组/快捷方式，加上各类跳过计数。
+/// 一次导入的计划：待写入的标签页/分组/快捷方式，加上各类跳过计数。
 pub struct ImportPlan {
+    pub tabs: Vec<crate::models::tab::Tab>,
     pub groups: Vec<crate::models::group::Group>,
     pub shortcuts: Vec<crate::models::shortcut::Shortcut>,
     pub groups_merged: usize,
@@ -615,124 +686,248 @@ pub struct ImportPlan {
     pub skipped_unsupported: usize,
 }
 
+/// 库里已有数据的快照，用于去重与续编号（纯数据，便于构造测试）。
+#[derive(Default)]
+pub struct ExistingState {
+    /// 已被占用的标签页 type（表上有唯一约束）
+    pub tab_types: std::collections::HashSet<String>,
+    /// 标签页名 → type：同名分类再次导入时复用它，避免堆出「我的程序」「我的程序-2」
+    pub tab_type_by_name: std::collections::HashMap<String, String>,
+    /// `分组类型\u{1}分组名` → 分组 id
+    pub group_ids: std::collections::HashMap<String, String>,
+    pub next_tab_order: i32,
+    pub next_group_order: i32,
+}
+
+/// 二级分隔符：选择项的 key 用 `一级分类\u{1}二级分组`，避免名字里带 `/` 之类造成歧义。
+pub const SECTION_SEP: char = '\u{1}';
+
+pub fn section_key(category: &str, section: &str) -> String {
+    format!("{category}{SECTION_SEP}{section}")
+}
+
+/// 由分类名生成标签页 `type`：界面靠它把分组归到标签下，且表上有唯一约束，
+/// 所以重名时依次加 `-2`、`-3`。
+fn unique_tab_type(name: &str, taken: &mut std::collections::HashSet<String>) -> String {
+    let slug: String = name
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || ('\u{4e00}'..='\u{9fff}').contains(&c) {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let slug = slug.trim_matches('_').to_string();
+    let base = if slug.is_empty() {
+        "vstart".to_string()
+    } else {
+        slug
+    };
+    let mut candidate = base.clone();
+    let mut n = 2;
+    while taken.contains(&candidate) {
+        candidate = format!("{base}-{n}");
+        n += 1;
+    }
+    taken.insert(candidate.clone());
+    candidate
+}
+
+/// VStart 的 `index.vsi` 图标标签 → 标签页图标（它自带的图标名，如 `Laptop`/`Orange`）
+fn tab_icon_for(tag: &str) -> String {
+    let lower = tag.to_lowercase();
+    let emoji = if lower.contains("laptop") || tag.contains("电脑") {
+        "💻"
+    } else if lower.contains("home") || tag.contains("文件") {
+        "📁"
+    } else if lower.contains("orange") {
+        "🍊"
+    } else if tag.contains("网") {
+        "🌐"
+    } else if tag.contains("软") {
+        "📦"
+    } else {
+        "📌"
+    };
+    emoji.to_string()
+}
+
 /// 把预览结果转成待写入的记录（纯函数，不碰数据库，便于直接验证）。
 ///
-/// 两个刻意的设计：
-/// - 同名分组已存在时**复用其 id 追加**，而不是再建一个——用户往往会重复点导入；
-/// - 整组都是网址时把 `group_type` 也设成 `url`，图标与交互才和手动建的分组一致。
+/// 层级映射：VStart 的一级分类 → 本软件的**标签页**，二级分组 → 标签页下的**分组**。
+/// 两者正好都是两级，直接对齐，用户看到的层级和原来一致。
+///
+/// 三个刻意的设计：
+/// - 同名（类型+名称）分组已存在时**复用其 id 追加**，而不是再建一个——用户可能重复点导入；
+/// - `group_type` 一律取标签页的 type：界面按 `groupType === tab.type` 过滤分组，
+///   若按内容类型（url/application）来设，网址分组会被扔进别的标签页而不是它自己的；
+/// - 未提供选择集时导入全部；选择集里给分类名表示该分类全选。
 pub fn build_plan(
     preview: &Preview,
     selected: Option<&std::collections::HashSet<String>>,
     skip_missing: bool,
-    existing: &std::collections::HashMap<String, String>,
-    next_order_start: i32,
+    existing: &ExistingState,
     stamp: i64,
 ) -> ImportPlan {
     use crate::models::group::Group;
     use crate::models::shortcut::Shortcut;
+    use crate::models::tab::Tab;
 
+    let mut tabs: Vec<Tab> = Vec::new();
     let mut groups: Vec<Group> = Vec::new();
     let mut shortcuts: Vec<Shortcut> = Vec::new();
     let mut groups_merged = 0usize;
     let mut skipped_missing = 0usize;
     let mut skipped_unsupported = 0usize;
 
-    let mut group_id_by_name = existing.clone();
-    let mut next_order = next_order_start;
+    let mut tab_types = existing.tab_types.clone();
+    let mut group_ids = existing.group_ids.clone();
+    let mut next_tab_order = existing.next_tab_order;
+    let mut next_group_order = existing.next_group_order;
 
-    for group in &preview.groups {
-        if let Some(sel) = selected {
-            if !sel.contains(&group.name) {
-                continue;
-            }
-        }
-        if group.entries.is_empty() {
+    for category in &preview.groups {
+        let wanted: Vec<&PreviewSection> = category
+            .sections
+            .iter()
+            .filter(|s| {
+                let Some(sel) = selected else { return true };
+                sel.contains(&section_key(&category.name, &s.name))
+                    || sel.contains(&category.name)
+            })
+            .collect();
+        if wanted.is_empty() {
             continue;
         }
 
-        let (group_id, is_new) = match group_id_by_name.get(&group.name) {
-            Some(id) => (id.clone(), false),
-            None => {
-                let id = format!("grp-vstart-{stamp}-{}", groups.len());
-                let all_urls = group.entries.iter().all(|e| e.kind == "url");
-                groups.push(Group {
-                    id: id.clone(),
-                    name: group.name.clone(),
-                    group_type: if all_urls {
-                        "url".to_string()
-                    } else {
-                        "application".to_string()
-                    },
-                    icon: None,
-                    sort_order: next_order,
-                    is_expanded: true,
-                    is_locked: false,
-                    password: None,
-                    bg_color: None,
-                    created_at: stamp,
-                });
-                next_order += 1;
-                group_id_by_name.insert(group.name.clone(), id.clone());
-                (id, true)
+        let (tab_type, tab_is_new) = match existing.tab_type_by_name.get(&category.name) {
+            // 同名分类已有标签页：沿用它，分组才能按「类型+名称」合并进去
+            Some(t) => {
+                tab_types.insert(t.clone());
+                (t.clone(), false)
             }
+            None => (unique_tab_type(&category.name, &mut tab_types), true),
         };
-        if !is_new {
-            groups_merged += 1;
+        if tab_is_new {
+            tabs.push(Tab {
+                id: format!("tab-vstart-{stamp}-{}", tabs.len()),
+                name: category.name.clone(),
+                icon: tab_icon_for(&category.icon_tag),
+                r#type: tab_type.clone(),
+                sort_order: next_tab_order,
+            });
+            next_tab_order += 1;
         }
 
-        // 排序接在已排好的条目之后，组内保持 VStart 原有顺序
-        let base_order = shortcuts.len() as i32;
-        for (i, entry) in group.entries.iter().enumerate() {
-            if entry.kind == "unsupported" {
-                skipped_unsupported += 1;
-                continue;
-            }
-            if skip_missing && !entry.exists {
-                skipped_missing += 1;
-                continue;
+        for section in wanted {
+            let (group_id, is_new) = match group_ids
+                .get(&format!("{tab_type}{SECTION_SEP}{}", section.name))
+                .cloned()
+            {
+                Some(id) => (id, false),
+                None => {
+                    let id = format!("grp-vstart-{stamp}-{}", groups.len());
+                    groups.push(Group {
+                        id: id.clone(),
+                        name: section.name.clone(),
+                        group_type: tab_type.clone(),
+                        icon: None,
+                        sort_order: next_group_order,
+                        is_expanded: true,
+                        is_locked: false,
+                        password: None,
+                        bg_color: None,
+                        created_at: stamp,
+                    });
+                    next_group_order += 1;
+                    group_ids.insert(format!("{tab_type}{SECTION_SEP}{}", section.name), id.clone());
+                    (id, true)
+                }
+            };
+            if !is_new {
+                groups_merged += 1;
             }
 
-            shortcuts.push(Shortcut {
-                id: format!("sc-vstart-{stamp}-{}", shortcuts.len()),
-                name: if entry.name.trim().is_empty() {
-                    entry.target.clone()
-                } else {
-                    entry.name.clone()
-                },
-                target: entry.target.clone(),
-                icon_path: None,
-                icon_cache: None,
-                args: entry.args.clone(),
-                work_dir: entry.work_dir.clone(),
-                run_type: "normal".to_string(),
-                shortcut_type: entry.kind.clone(),
-                group_id: group_id.clone(),
-                sort_order: base_order + i as i32,
-                use_count: 0,
-                last_used: None,
-                created_at: stamp,
-                hotkey: None,
-                // 失效路径写进备注：以后在列表里能看出它是"带过来的旧条目"
-                note: if entry.exists {
-                    None
-                } else {
-                    Some(format!("来自音速启动，原路径：{}", entry.raw_target))
-                },
-                login_mode: None,
-                login_user: None,
-                login_password: None,
-                has_password: None,
-            });
+            // 排序接在已排好的条目之后，组内保持 VStart 原有顺序
+            let base_order = shortcuts.len() as i32;
+            for (i, entry) in section.entries.iter().enumerate() {
+                if entry.kind == "unsupported" {
+                    skipped_unsupported += 1;
+                    continue;
+                }
+                if skip_missing && !entry.exists {
+                    skipped_missing += 1;
+                    continue;
+                }
+
+                shortcuts.push(Shortcut {
+                    id: format!("sc-vstart-{stamp}-{}", shortcuts.len()),
+                    name: if entry.name.trim().is_empty() {
+                        entry.target.clone()
+                    } else {
+                        entry.name.clone()
+                    },
+                    target: entry.target.clone(),
+                    icon_path: None,
+                    // 图标在导入时由后端统一提取（见 fill_icons），这里先占位
+                    icon_cache: None,
+                    args: entry.args.clone(),
+                    work_dir: entry.work_dir.clone(),
+                    run_type: "normal".to_string(),
+                    shortcut_type: entry.kind.clone(),
+                    group_id: group_id.clone(),
+                    sort_order: base_order + i as i32,
+                    use_count: 0,
+                    last_used: None,
+                    created_at: stamp,
+                    hotkey: None,
+                    // 失效路径写进备注：以后在列表里能看出它是"带过来的旧条目"
+                    note: if entry.exists {
+                        None
+                    } else {
+                        Some(format!("来自音速启动，原路径：{}", entry.raw_target))
+                    },
+                    login_mode: None,
+                    login_user: None,
+                    login_password: None,
+                    has_password: None,
+                });
+            }
         }
     }
 
     ImportPlan {
+        tabs,
         groups,
         shortcuts,
         groups_merged,
         skipped_missing,
         skipped_unsupported,
     }
+}
+
+/// 给导入的条目补图标。
+///
+/// 导入是后端一次性写入的，不像手动添加那样会走前端的 `extract_icon`，
+/// 所以这里补一遍本地图标提取（exe/lnk/文件夹/文件都支持）。
+/// 网址不在这里抓 favicon：那要走网络，几百条会把导入拖成"卡住"，
+/// 留给用户按需刷新。提取失败保持 None，界面用默认图标兜底。
+pub fn fill_icons(shortcuts: &mut [crate::models::shortcut::Shortcut]) -> usize {
+    let mut filled = 0usize;
+    for s in shortcuts.iter_mut() {
+        if s.shortcut_type == "url" || s.shortcut_type == "unsupported" {
+            continue;
+        }
+        if let Ok(data_url) = crate::commands::icons::extract_icon(&s.target) {
+            if data_url.starts_with("data:image/") {
+                s.icon_cache = Some(data_url);
+                filled += 1;
+            }
+        }
+    }
+    filled
 }
 
 /// 把预览结果写进数据库。
@@ -753,51 +948,75 @@ pub fn import_vstart(
     let state = app.state::<crate::AppState>();
     let stamp = chrono::Utc::now().timestamp();
 
-    let existing_groups: Vec<Group> = {
-        let db = state.db.lock().map_err(|e| e.to_string())?;
-        db.get_all_groups().map_err(|e| e.to_string())?
+    // 先清掉上一次导入的数据，避免用户重复导入时出现两份
+    let removed = if options.replace_previous {
+        let mut db = state.db.lock().map_err(|e| e.to_string())?;
+        db.delete_vstart_imports().map_err(|e| e.to_string())?
+    } else {
+        0
     };
-    let group_id_by_name: std::collections::HashMap<String, String> = existing_groups
-        .iter()
-        .map(|g| (g.name.clone(), g.id.clone()))
-        .collect();
-    let next_order = existing_groups
-        .iter()
-        .map(|g| g.sort_order)
-        .max()
-        .unwrap_or(-1)
-        + 1;
+
+    let existing = {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        let tabs = db.get_all_tabs().map_err(|e| e.to_string())?;
+        let groups: Vec<Group> = db.get_all_groups().map_err(|e| e.to_string())?;
+        ExistingState {
+            tab_types: tabs.iter().map(|t| t.r#type.clone()).collect(),
+            tab_type_by_name: tabs
+                .iter()
+                .map(|t| (t.name.clone(), t.r#type.clone()))
+                .collect(),
+            group_ids: groups
+                .iter()
+                .map(|g| {
+                    (
+                        format!("{}{SECTION_SEP}{}", g.group_type, g.name),
+                        g.id.clone(),
+                    )
+                })
+                .collect(),
+            next_tab_order: tabs.iter().map(|t| t.sort_order).max().unwrap_or(-1) + 1,
+            next_group_order: groups.iter().map(|g| g.sort_order).max().unwrap_or(-1) + 1,
+        }
+    };
 
     let selected = options
         .groups
         .as_ref()
         .map(|v| v.iter().cloned().collect::<std::collections::HashSet<String>>());
 
-    let plan = build_plan(
+    let mut plan = build_plan(
         &preview,
         selected.as_ref(),
         options.skip_missing,
-        &group_id_by_name,
-        next_order,
+        &existing,
         stamp,
     );
 
     let mut messages = Vec::new();
+    if removed > 0 {
+        messages.push(format!("已清除上次导入的 {removed} 个分组"));
+    }
     if plan.shortcuts.is_empty() {
         messages.push("没有可导入的条目".to_string());
         return Ok(ImportReport {
+            tabs_created: 0,
             groups_created: 0,
             groups_merged: plan.groups_merged,
             shortcuts_created: 0,
+            icons_filled: 0,
             skipped_missing: plan.skipped_missing,
             skipped_unsupported: plan.skipped_unsupported,
             messages,
         });
     }
 
+    // 图标必须在写库前补上：导入走的是后端批量插入，不会经过前端的 extract_icon
+    let icons_filled = fill_icons(&mut plan.shortcuts);
+
     {
         let mut db = state.db.lock().map_err(|e| e.to_string())?;
-        db.insert_import_batch(&plan.groups, &plan.shortcuts)
+        db.insert_import_batch(&plan.tabs, &plan.groups, &plan.shortcuts)
             .map_err(|e| format!("写入数据库失败：{e}"))?;
     }
 
@@ -812,9 +1031,11 @@ pub fn import_vstart(
     }
 
     Ok(ImportReport {
+        tabs_created: plan.tabs.len(),
         groups_created: plan.groups.len(),
         groups_merged: plan.groups_merged,
         shortcuts_created: plan.shortcuts.len(),
+        icons_filled,
         skipped_missing: plan.skipped_missing,
         skipped_unsupported: plan.skipped_unsupported,
         messages,
@@ -978,6 +1199,15 @@ mod tests {
         }
     }
 
+    fn section(name: &str, entries: Vec<PreviewEntry>) -> PreviewSection {
+        let usable = entries.iter().filter(|e| e.problem.is_none()).count();
+        PreviewSection {
+            name: name.into(),
+            entries,
+            usable,
+        }
+    }
+
     fn sample_preview() -> Preview {
         Preview {
             install_dir: "D:\\VStart".into(),
@@ -986,21 +1216,34 @@ mod tests {
                 PreviewGroup {
                     name: "我的程序".into(),
                     icon_tag: "Laptop".into(),
-                    entries: vec![
-                        entry("记事本", "C:\\Windows\\notepad.exe", "application", true),
-                        entry("回收站", "Explorer.exe", "application", true),
-                        entry("关闭显示器", "#MonitorOff", "unsupported", false),
-                        entry("旧的失效项", "D:\\gone.exe", "application", false),
+                    sections: vec![
+                        section(
+                            "常用功能",
+                            vec![
+                                entry("记事本", "C:\\Windows\\notepad.exe", "application", true),
+                                entry("回收站", "Explorer.exe", "application", true),
+                                entry("关闭显示器", "#MonitorOff", "unsupported", false),
+                            ],
+                        ),
+                        section(
+                            "常用软件",
+                            vec![entry("旧的失效项", "D:\\gone.exe", "application", false)],
+                        ),
                     ],
+                    total: 4,
                     usable: 2,
                 },
                 PreviewGroup {
                     name: "网址".into(),
                     icon_tag: "Home".into(),
-                    entries: vec![
-                        entry("A", "https://a.com", "url", true),
-                        entry("B", "https://b.com", "url", true),
-                    ],
+                    sections: vec![section(
+                        "收藏",
+                        vec![
+                            entry("A", "https://a.com", "url", true),
+                            entry("B", "https://b.com", "url", true),
+                        ],
+                    )],
+                    total: 2,
                     usable: 2,
                 },
             ],
@@ -1014,21 +1257,51 @@ mod tests {
     #[test]
     fn plan_skips_internal_and_missing_when_asked() {
         let preview = sample_preview();
-        let empty = std::collections::HashMap::new();
-        let plan = build_plan(&preview, None, true, &empty, 0, 1000);
+        let existing = ExistingState::default();
+        let plan = build_plan(&preview, None, true, &existing, 1000);
 
         // 4 条可用（2 程序 + 2 网址），内置项与失效项各跳过 1
         assert_eq!(plan.shortcuts.len(), 4);
         assert_eq!(plan.skipped_unsupported, 1);
         assert_eq!(plan.skipped_missing, 1);
-        assert_eq!(plan.groups.len(), 2);
+        // 一级分类 → 标签页（2 个），二级分组 → 分组（3 个）
+        assert_eq!(plan.tabs.len(), 2);
+        assert_eq!(plan.groups.len(), 3);
+    }
+
+    #[test]
+    fn plan_maps_categories_to_tabs_and_sections_to_groups() {
+        let preview = sample_preview();
+        let existing = ExistingState::default();
+        let plan = build_plan(&preview, None, true, &existing, 1000);
+
+        let app_tab = plan.tabs.iter().find(|t| t.name == "我的程序").unwrap();
+        assert_eq!(app_tab.icon, "💻");
+        let url_tab = plan.tabs.iter().find(|t| t.name == "网址").unwrap();
+        assert_eq!(url_tab.icon, "📁");
+
+        // 分组必须挂在各自标签页的 type 下，否则界面上会被过滤掉
+        let names: Vec<&str> = plan.groups.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, vec!["常用功能", "常用软件", "收藏"]);
+        let app_groups: Vec<_> = plan
+            .groups
+            .iter()
+            .filter(|g| g.group_type == app_tab.r#type)
+            .collect();
+        assert_eq!(app_groups.len(), 2, "「我的程序」下应有 2 个分组");
+        let url_groups: Vec<_> = plan
+            .groups
+            .iter()
+            .filter(|g| g.group_type == url_tab.r#type)
+            .collect();
+        assert_eq!(url_groups.len(), 1, "「网址」下应有 1 个分组");
     }
 
     #[test]
     fn plan_keeps_missing_entries_when_not_skipping() {
         let preview = sample_preview();
-        let empty = std::collections::HashMap::new();
-        let plan = build_plan(&preview, None, false, &empty, 0, 1000);
+        let existing = ExistingState::default();
+        let plan = build_plan(&preview, None, false, &existing, 1000);
 
         assert_eq!(plan.shortcuts.len(), 5); // 内置项仍被跳过，失效项保留
         assert_eq!(plan.skipped_missing, 0);
@@ -1044,28 +1317,37 @@ mod tests {
     }
 
     #[test]
-    fn plan_marks_url_only_group_as_url_type() {
-        let preview = sample_preview();
-        let empty = std::collections::HashMap::new();
-        let plan = build_plan(&preview, None, true, &empty, 0, 1000);
-
-        let url_group = plan.groups.iter().find(|g| g.name == "网址").unwrap();
-        assert_eq!(url_group.group_type, "url");
-        let app_group = plan.groups.iter().find(|g| g.name == "我的程序").unwrap();
-        assert_eq!(app_group.group_type, "application");
+    fn unique_tab_type_avoids_collision_with_existing_types() {
+        let mut taken: std::collections::HashSet<String> =
+            ["我的程序".to_string()].into_iter().collect();
+        // 与已有标签页同名的分类，type 必须自动让位，否则违反唯一约束
+        assert_eq!(unique_tab_type("我的程序", &mut taken), "我的程序-2");
+        assert_eq!(unique_tab_type("我的程序", &mut taken), "我的程序-3");
+        assert_eq!(unique_tab_type(" 绿 软 ", &mut taken), "绿_软");
+        assert_eq!(unique_tab_type("", &mut taken), "vstart");
     }
 
     #[test]
-    fn plan_merges_into_existing_group_of_same_name() {
+    fn plan_merges_into_existing_group_of_same_type_and_name() {
         let preview = sample_preview();
-        let mut existing = std::collections::HashMap::new();
-        existing.insert("网址".to_string(), "grp-existing".to_string());
+        let mut existing = ExistingState::default();
+        // 同名标签页已存在：复用它的 type，分组按「类型+名称」并入
+        existing
+            .tab_type_by_name
+            .insert("网址".to_string(), "网址".to_string());
+        existing.tab_types.insert("网址".to_string());
+        existing
+            .group_ids
+            .insert(section_key("网址", "收藏"), "grp-existing".to_string());
 
-        let plan = build_plan(&preview, None, true, &existing, 5, 1000);
+        let plan = build_plan(&preview, None, true, &existing, 1000);
 
-        // 只新建「我的程序」一个分组，网址并入已有的
-        assert_eq!(plan.groups.len(), 1);
+        // 「我的程序」下两个分组新建，「网址/收藏」并入已有分组
+        assert_eq!(plan.groups.len(), 2);
         assert_eq!(plan.groups_merged, 1);
+        // 已有的「网址」标签页复用，只新建「我的程序」一个
+        assert_eq!(plan.tabs.len(), 1);
+        assert_eq!(plan.tabs[0].name, "我的程序");
         let urls: Vec<_> = plan
             .shortcuts
             .iter()
@@ -1075,23 +1357,37 @@ mod tests {
     }
 
     #[test]
-    fn plan_respects_group_selection() {
+    fn plan_respects_section_selection() {
         let preview = sample_preview();
-        let empty = std::collections::HashMap::new();
+        let existing = ExistingState::default();
         let sel: std::collections::HashSet<String> =
-            ["网址".to_string()].into_iter().collect();
-        let plan = build_plan(&preview, Some(&sel), true, &empty, 0, 1000);
+            [section_key("网址", "收藏")].into_iter().collect();
+        let plan = build_plan(&preview, Some(&sel), true, &existing, 1000);
 
+        assert_eq!(plan.tabs.len(), 1);
         assert_eq!(plan.groups.len(), 1);
-        assert_eq!(plan.groups[0].name, "网址");
+        assert_eq!(plan.groups[0].name, "收藏");
         assert_eq!(plan.shortcuts.len(), 2);
+    }
+
+    #[test]
+    fn plan_treats_bare_category_name_as_select_all() {
+        let preview = sample_preview();
+        let existing = ExistingState::default();
+        let sel: std::collections::HashSet<String> = ["我的程序".to_string()].into_iter().collect();
+        let plan = build_plan(&preview, Some(&sel), true, &existing, 1000);
+
+        assert_eq!(plan.tabs.len(), 1, "只勾分类名应导入该分类");
+        assert_eq!(plan.groups.len(), 2, "该分类下的所有二级分组都要导入");
     }
 
     #[test]
     fn plan_generates_unique_ids_and_increasing_sort_order() {
         let preview = sample_preview();
-        let empty = std::collections::HashMap::new();
-        let plan = build_plan(&preview, None, true, &empty, 7, 1000);
+        let mut existing = ExistingState::default();
+        existing.next_group_order = 7;
+        existing.next_tab_order = 3;
+        let plan = build_plan(&preview, None, true, &existing, 1000);
 
         let mut ids: Vec<&str> = plan.shortcuts.iter().map(|s| s.id.as_str()).collect();
         let total = ids.len();
@@ -1102,7 +1398,66 @@ mod tests {
         // 分组排序接着传入的起始值
         assert_eq!(plan.groups[0].sort_order, 7);
         assert_eq!(plan.groups[1].sort_order, 8);
+        assert_eq!(plan.tabs[0].sort_order, 3);
+        assert_eq!(plan.tabs[1].sort_order, 4);
     }
+
+    /// UTF-8 → GBK 字节：测试造数据用（真实文件是 GBK 编码的，不能直接喂 UTF-8）。
+    fn to_gbk(s: &str) -> Vec<u8> {
+        use windows_sys::Win32::Globalization::WideCharToMultiByte;
+        let wide: Vec<u16> = s.encode_utf16().collect();
+        let mut buf = vec![0u8; wide.len() * 2 + 8];
+        let n = unsafe {
+            WideCharToMultiByte(
+                936,
+                0,
+                wide.as_ptr(),
+                wide.len() as i32,
+                buf.as_mut_ptr(),
+                buf.len() as i32,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+            )
+        };
+        buf.truncate(n.max(0) as usize);
+        buf
+    }
+
+    /// 二级分组标题行必须被识别成标题，而不是丢弃/当成数据行。
+    #[test]
+    fn vst_plus_lines_become_sections() {
+        let dir = std::env::temp_dir().join(format!("gstart-vst-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("t.vst");
+        let row = |name: &str, target: &str| {
+            format!(
+                "{},{},#None,,,0,0,",
+                encode(&to_gbk(name)),
+                encode(&to_gbk(target))
+            )
+        };
+        let body = format!(
+            "VStart50,2020-01-01,2,3\r\n+{}\r\n{}\r\n{}\r\n+{}\r\n{}\r\n",
+            encode(&to_gbk("常用功能")),
+            row("记事本", "C:\\Windows\\notepad.exe"),
+            row("计算器", "C:\\Windows\\calc.exe"),
+            encode(&to_gbk("常用软件")),
+            row("画图", "C:\\Windows\\mspaint.exe"),
+        );
+        std::fs::write(&path, body.as_bytes()).unwrap();
+
+        let sections = parse_vst(&path);
+        std::fs::remove_dir_all(&dir).ok();
+
+        assert_eq!(sections.len(), 2, "应解析出两个二级分组");
+        assert_eq!(sections[0].title, "常用功能");
+        assert_eq!(sections[0].entries.len(), 2);
+        assert_eq!(sections[0].entries[0].name, "记事本");
+        assert_eq!(sections[1].title, "常用软件");
+        assert_eq!(sections[1].entries.len(), 1);
+        assert_eq!(sections[1].entries[0].name, "画图");
+    }
+
 
     /// 真实数据的端到端：解析 → 造计划 → 写内存库，验证最终落库结果。
     #[test]
@@ -1119,12 +1474,29 @@ mod tests {
             vu_root: default_user_root(),
         };
         let preview = build_preview(&dir.join("User50"), &ctx);
-        let empty = std::collections::HashMap::new();
-        let plan = build_plan(&preview, None, true, &empty, 0, 1000);
+        let existing = ExistingState::default();
+        let mut plan = build_plan(&preview, None, true, &existing, 1000);
 
         let mut db = crate::db::Database::open_memory().expect("内存库");
-        db.insert_import_batch(&plan.groups, &plan.shortcuts).expect("批量写入");
+        let t0 = std::time::Instant::now();
+        let icons = fill_icons(&mut plan.shortcuts);
+        println!(
+            "图标提取：{icons}/{} 条成功，用时 {:?}",
+            plan.shortcuts.len(),
+            t0.elapsed()
+        );
+        db.insert_import_batch(&plan.tabs, &plan.groups, &plan.shortcuts)
+            .expect("批量写入");
 
+        let with_icon = plan
+            .shortcuts
+            .iter()
+            .filter(|s| s.icon_cache.is_some())
+            .count();
+        println!("落库后带图标 {with_icon} 条");
+        assert!(with_icon > 0, "导入的条目应带上图标，否则界面全是默认图标");
+
+        let tabs = db.get_all_tabs().unwrap();
         let groups = db.get_all_groups().unwrap();
         let total_shortcuts: usize = groups
             .iter()
@@ -1132,20 +1504,31 @@ mod tests {
             .sum();
 
         println!(
-            "落库：{} 个分组 / {} 条快捷方式（跳过失效 {}、内置 {}）",
+            "落库：{} 个标签页 / {} 个分组 / {} 条快捷方式（跳过失效 {}、内置 {}）",
+            tabs.len(),
             groups.len(),
             total_shortcuts,
             plan.skipped_missing,
             plan.skipped_unsupported
         );
-        for g in &groups {
-            let n = db.get_shortcuts_by_group(&g.id).unwrap().len();
-            println!("  [{}] {} 条", g.name, n);
+        for t in &tabs {
+            println!("  标签页 [{}] type={}", t.name, t.r#type);
+            for g in groups.iter().filter(|g| g.group_type == t.r#type) {
+                let n = db.get_shortcuts_by_group(&g.id).unwrap().len();
+                println!("    └─ [{}] {} 条", g.name, n);
+            }
         }
 
+        let imported_tabs = tabs.iter().filter(|t| t.id.starts_with("tab-vstart-")).count();
+        assert_eq!(imported_tabs, plan.tabs.len());
         assert_eq!(groups.len(), plan.groups.len());
         assert_eq!(total_shortcuts, plan.shortcuts.len());
         assert!(plan.shortcuts.len() > 100, "真实数据应导入上百条");
+        // 二级分组要真的落成独立分组，而不是全塞进一级
+        assert!(
+            groups.len() > tabs.len(),
+            "每个一级分类下都应有多个二级分组"
+        );
     }
 
     #[test]
@@ -1181,23 +1564,40 @@ mod tests {
             preview.usable
         );
         for g in &preview.groups {
-            println!("  [{}] 可用 {}/{}", g.name, g.usable, g.entries.len());
-            for e in g.entries.iter().take(3) {
-                println!(
-                    "    name={:?} kind={} exists={} target={}",
-                    e.name, e.kind, e.exists, e.target
-                );
+            println!(
+                "  [{}] 可用 {}/{}，二级分组 {} 个",
+                g.name,
+                g.usable,
+                g.total,
+                g.sections.len()
+            );
+            for s in &g.sections {
+                println!("    └─ [{}] 可用 {}/{}", s.name, s.usable, s.entries.len());
+                for e in s.entries.iter().take(2) {
+                    println!(
+                        "        name={:?} kind={} exists={} target={}",
+                        e.name, e.kind, e.exists, e.target
+                    );
+                }
             }
         }
 
         assert!(preview.total > 100, "真实数据应有上百条");
-        assert!(preview.groups.len() >= 5, "应有至少 5 个分组");
+        assert!(preview.groups.len() >= 5, "应有至少 5 个一级分类");
         // 名称必须解出中文，否则说明编码/GBK 环节出错
         let has_chinese = preview
             .groups
             .iter()
-            .flat_map(|g| g.entries.iter())
+            .flat_map(|g| g.sections.iter())
+            .flat_map(|s| s.entries.iter())
             .any(|e| e.name.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)));
         assert!(has_chinese, "应解析出中文名称");
+        // 二级分组标题同样要解出中文
+        let has_cn_section = preview
+            .groups
+            .iter()
+            .flat_map(|g| g.sections.iter())
+            .any(|s| s.name.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)));
+        assert!(has_cn_section, "二级分组标题应解析出中文");
     }
 }

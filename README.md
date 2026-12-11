@@ -68,14 +68,14 @@ pnpm tauri build --bundles nsis     # 只打 NSIS，跳过需要 WiX 的 MSI
 
 | 形式 | 产物 | 适用 |
 |------|------|------|
-| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.4.0_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
-| 便携版 | `release/GStart-1.4.0-x64-portable.zip` | 解压即用，数据留在程序目录 |
+| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.4.1_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
+| 便携版 | `release/GStart-1.4.1-x64-portable.zip` | 解压即用，数据留在程序目录 |
 
 便携版打包（不依赖 NSIS，可随时重新生成）：
 
 ```bash
-mkdir -p release/GStart-1.4.0-portable
-cp src-tauri/target/release/gstart.exe release/GStart-1.4.0-portable/
+mkdir -p release/GStart-1.4.1-portable
+cp src-tauri/target/release/gstart.exe release/GStart-1.4.1-portable/
 # 附一份 README.txt 说明解压位置、迁移方式与卸载步骤，再压成 zip
 ```
 
@@ -124,6 +124,16 @@ GStart/
 
 ## 版本历史
 
+- **v1.4.1** - 修复导入的层级、图标与分组切换
+  - **二级分组**：`.vst` 里 `+标题` 行其实是二级分组标题（同一套私有编码，`+` 不参与配对），
+    之前当成内部标记丢掉，导致一个分类下所有条目堆进同一组。现在解析为
+    「一级分类 → 标签页，二级分组 → 分组」，实测 5 个分类 / 24 个分组 / 145 条，条目数与
+    `.vst` 表头完全吻合
+  - **图标**：导入改由后端批量提取本地图标（exe/文件夹/文件），实测 134/145 条成功、耗时 <0.5s；
+    网址不抓 favicon（避免网络把导入拖住）
+  - **分组切换**：同一时刻只展开一个分组，点击分组标题即切换，与音速启动一致
+  - 新增「先清除上次导入」：导入前按 `*-vstart-` 前缀清掉上次数据，重复导入不再产生两份
+  - 导入对话框改为两级列表，分类支持半选状态，可展开到单个二级分组
 - **v1.4.0** - 老用户数据迁移版本
   - 新增「从音速启动导入」：逆向其 Base62 私有编码（62 项特殊字符表 + 位运算 + GBK 输出），
     直接读取 VStart 5.x 的 `User50` 数据，分组、启动参数、工作目录一次性迁移；

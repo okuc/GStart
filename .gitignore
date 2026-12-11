@@ -5,6 +5,8 @@ pnpm-store/
 # build output
 dist/
 src-tauri/target/
+src-tauri/target*/
+.tmp/
 src-tauri/gen/
 
 # temp / verification artifacts

@@ -81,5 +81,23 @@ describe("configStore", () => {
       expect(useConfigStore.getState().hideDelay).toBe(1000);
       expect(invoke).toHaveBeenCalledWith("set_config", { key: "hideDelay", value: "1000" });
     });
+
+    it("setActiveTabId 记住面板并保存", () => {
+      useConfigStore.getState().setActiveTabId("tab-vstart-2");
+      expect(useConfigStore.getState().activeTabId).toBe("tab-vstart-2");
+      expect(invoke).toHaveBeenCalledWith("set_config", { key: "activeTabId", value: "tab-vstart-2" });
+    });
+  });
+
+  describe("面板记忆", () => {
+    it("loadConfig 恢复上次面板", async () => {
+      vi.mocked(invoke).mockImplementation(async (cmd: string, args?: any) => {
+        if (cmd === "get_config" && args?.key === "activeTabId") return "tab-kept";
+        if (cmd === "get_config") return null;
+        return undefined;
+      });
+      await useConfigStore.getState().loadConfig();
+      expect(useConfigStore.getState().activeTabId).toBe("tab-kept");
+    });
   });
 });

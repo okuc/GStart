@@ -35,8 +35,11 @@ export default function GroupPanel() {
   const { groups, addGroup, deleteGroup, updateGroup, setActiveGroup, activeGroupId, reorderGroups, unlockedGroups, lockGroup } = useGroupStore();
   const { shortcuts, viewMode, setViewMode, loadShortcuts, addShortcut, moveShortcut, deleteShortcuts, searchQuery, setSearchQuery, searchShortcuts, searchResults } = useShortcutStore();
   const { tabs, loadTabs, addTab, updateTab, deleteTab } = useTabStore();
-  const { tabViewMode, setTabViewMode, sortMode, setSortMode } = useConfigStore();
-  const [activeTab, setActiveTab] = useState("apps");
+  const { tabViewMode, setTabViewMode, sortMode, setSortMode, activeTabId, setActiveTabId } = useConfigStore();
+  // 面板选择持久化：读的就是 configStore 里的 activeTabId，切换即写回。
+  // 用别名保留下方大量 setActiveTab 调用，避免逐处改动。
+  const activeTab = activeTabId;
+  const setActiveTab = setActiveTabId;
   const [expandedGroupId, setExpandedGroupId] = useState<string | null>(null);
   const [showMenu, setShowMenu] = useState(false);
   /** 功能菜单里展开的子菜单：同一时刻只允许一个（避免叠加后高度超出窗口） */
@@ -99,6 +102,14 @@ export default function GroupPanel() {
 
   useEffect(() => { loadTabs(); }, []);
 
+  // 记住的面板若在本次启动已不存在（标签被删/配置串了），回退到第一个有效标签
+  useEffect(() => {
+    if (tabs.length === 0) return;
+    if (!activeTabId || !tabs.some((t) => t.id === activeTabId)) {
+      setActiveTabId(tabs[0].id);
+    }
+  }, [tabs, activeTabId, setActiveTabId]);
+
   // 读取插件启停状态，禁用插件不应再显示对应入口。
   useEffect(() => {
     invoke<string | null>("get_config", { key: "plugin_states" })
@@ -148,9 +159,18 @@ export default function GroupPanel() {
     };
     const offBus = onOpenDialog(handleDialog);
     const unlisten = listen<string>("open-dialog", (event) => handleDialog(event.payload));
+    // 系统命令（当前是清空回收站）在后台线程完成后回传结果
+    const unlistenCmd = listen<{ ok: boolean; error?: string }>("system-command-result", (event) => {
+      if (event.payload.ok) {
+        toast("回收站已清空", "success");
+      } else {
+        notifyError(event.payload.error || "未知错误", "清空回收站失败");
+      }
+    });
     return () => {
       offBus();
       unlisten.then((fn) => fn());
+      unlistenCmd.then((fn) => fn());
     };
   }, []);
 
@@ -418,8 +438,13 @@ export default function GroupPanel() {
   };
 
   const handleSystemCommand = async (action: string) => {
+    // 清空回收站：后端放后台线程执行并即时返回，这里先给即时反馈，
+    // 真正的成功/失败由下面的 system-command-result 事件通知。
+    if (action === "empty_recycle_bin") {
+      toast("正在清空回收站，文件较多时可能需要一会儿…", "info");
+    }
     try { await invoke("system_command", { action }); }
-    catch (err) { alert("操作失败：" + err); }
+    catch (err) { notifyError(err, "操作失败"); }
   };
 
   return (
@@ -656,7 +681,11 @@ export default function GroupPanel() {
         </div>
         <div className="bottom-right">
           <button className="tool-btn" title="锁定" onClick={() => setIsLocked(true)}><Icon name="lock" /></button>
-          <div className="menu-wrapper" ref={menuRef}>
+          <div
+            className="menu-wrapper"
+            ref={menuRef}
+            onMouseLeave={() => setOpenSub(null)}
+          >
             <button className="tool-btn menu-btn" title="菜单" onClick={() => { if (showMenu) closeMenu(); else setShowMenu(true); }}><Icon name="menu" size={17} /></button>
             {showMenu && (
               <div className={`popup-menu ${openSub ? "shifted" : ""}`}>
@@ -667,17 +696,19 @@ export default function GroupPanel() {
                 <div className="menu-divider" />
                 <div
                   className={`menu-item has-submenu ${openSub === "io" ? "sub-open" : ""}`}
+                  onMouseEnter={() => setOpenSub("io")}
                   onClick={() => toggleSubmenu("io")}
                 >
                   <Icon name="swap" size={14} /> 导入 / 导出
-                  <Icon name="chevronRight" size={12} className="submenu-arrow" />
+                  <Icon name={openSub === "io" ? "chevronDown" : "chevronRight"} size={12} className="submenu-arrow" />
                 </div>
                 <div
                   className={`menu-item has-submenu ${openSub === "sys" ? "sub-open" : ""}`}
+                  onMouseEnter={() => setOpenSub("sys")}
                   onClick={() => toggleSubmenu("sys")}
                 >
                   <Icon name="sliders" size={14} /> 系统工具
-                  <Icon name="chevronRight" size={12} className="submenu-arrow" />
+                  <Icon name={openSub === "sys" ? "chevronDown" : "chevronRight"} size={12} className="submenu-arrow" />
                 </div>
                 <div className="menu-divider" />
                 <div className="menu-item" onClick={() => { setShowSettings(true); closeMenu(); }}><Icon name="settings" size={14} /> 设置</div>

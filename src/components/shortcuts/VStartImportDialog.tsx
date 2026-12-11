@@ -368,8 +368,8 @@ export default function VStartImportDialog({ onClose }: Props) {
               </label>
               {relativePaths && (
                 <p className="vs-hint">
-                  勾选后目标以 ./ 开头保存；VStart 目录整体搬家后，
-                  只需在「设置 → 相对路径基准目录」改一次路径即可继续启动。
+                  勾选后仅安装目录下的目标存为 ./ 相对路径，其余（系统程序、网址等）保持绝对路径不变。
+                  搬家后改一次「设置 → 相对路径基准目录」即可；找不到时会自动到程序 data 目录再找。
                 </p>
               )}
               <button className="vs-link" onClick={() => setShowRoots((v) => !v)}>

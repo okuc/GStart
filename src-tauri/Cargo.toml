@@ -1,6 +1,6 @@
 [package]
 name = "gstart"
-version = "1.4.9"
+version = "1.4.10"
 edition = "2021"
 description = "VStart5 复刻版 - 桌面快速启动工具"
 

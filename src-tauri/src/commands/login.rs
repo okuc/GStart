@@ -132,19 +132,19 @@ pub fn launch_login_shortcut(
     id: String,
     state: State<AppState>,
 ) -> Result<(), String> {
-    let (mut shortcut, base_dir) = {
+    let (mut shortcut, bases) = {
         let db = state.db.lock().map_err(|e| e.to_string())?;
         let s = db
             .get_shortcut_by_id(&id)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("Shortcut not found: {id}"))?;
         db.increment_use_count(&id).map_err(|e| e.to_string())?;
-        let base = crate::paths::base_dir(&db);
-        (s, base)
+        let candidates = crate::paths::candidate_bases(&db);
+        (s, candidates)
     };
 
-    // 相对目标（./）按基准目录还原，和普通启动保持一致
-    shortcut.target = crate::paths::resolve_stored(&shortcut.target, &base_dir);
+    // 相对目标（./）按候选基准目录还原，和普通启动保持一致
+    shortcut.target = crate::paths::resolve_stored_candidates(&shortcut.target, &bases);
 
     let mode = shortcut.login_mode.as_deref().unwrap_or("none");
     if mode == "none" {

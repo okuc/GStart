@@ -257,8 +257,9 @@ export default function SettingsDialog({ onClose, onOpenHotkey }: Props) {
               <button className="settings-action" onClick={handleBrowseBaseDir}>浏览…</button>
             </div>
             <div className="settings-hint">
-              以 ./ 开头的目标相对此目录解析。音速启动导入勾选「目标存为相对路径」后自动设为安装目录；
-              VStart 整体搬家后改这里即可，无需逐条修改。
+              以 ./ 开头的目标优先相对此目录解析，找不到时自动到程序 data 目录再找一次；
+              不带 ./ 的绝对路径照常直接使用。音速启动导入勾选「目标存为相对路径」后自动填为安装目录，
+              搬家后改这里即可，无需逐条修改。
             </div>
           </div>
 

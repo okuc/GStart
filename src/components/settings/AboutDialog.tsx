@@ -17,7 +17,7 @@ interface UpdateCheckResult {
 }
 
 export default function AboutDialog({ onClose }: Props) {
-  const [version, setVersion] = useState("1.4.3");
+  const [version, setVersion] = useState("1.4.4");
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<UpdateCheckResult | null>(null);
   const [error, setError] = useState("");

@@ -15,6 +15,7 @@ import VStartImportDialog from "../shortcuts/VStartImportDialog";
 import GroupPasswordDialog from "./GroupPasswordDialog";
 import InputDialog from "../common/InputDialog";
 import Icon, { iconName } from "../common/Icon";
+import { computeSubmenuLayout } from "./menuLayout";
 import TabIconPicker from "../common/TabIconPicker";
 import { onOpenDialog } from "../../lib/dialogBus";
 import { notifyError, toast } from "../../lib/toast";
@@ -41,6 +42,9 @@ export default function GroupPanel() {
   const [showMenu, setShowMenu] = useState(false);
   /** 功能菜单里展开的子菜单：同一时刻只允许一个（避免叠加后高度超出窗口） */
   const [openSub, setOpenSub] = useState<"io" | "sys" | null>(null);
+  /** 子菜单在窗口右侧弹出；主菜单左移的像素数（默认 300px 宽窗口放不下两列） */
+  const [menuShift, setMenuShift] = useState(0);
+  const [subAnchor, setSubAnchor] = useState<{ left: number; bottom: number } | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; groupId: string } | null>(null);
   const [tabContextMenu, setTabContextMenu] = useState<{ x: number; y: number; tabId: string } | null>(null);
   const [showAddGroup, setShowAddGroup] = useState(false);
@@ -71,6 +75,37 @@ export default function GroupPanel() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const lastSelectedRef = useRef<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const submenuRef = useRef<HTMLDivElement>(null);
+
+  const closeMenu = () => {
+    setShowMenu(false);
+    setOpenSub(null);
+    setMenuShift(0);
+    setSubAnchor(null);
+  };
+
+  /**
+   * 在触发项右侧展开子菜单。默认窗口只有 300px 宽，两列会放不下，
+   * 所以先把主菜单往左挪出空间；能挪多少算多少，最多贴到窗口左边。
+   */
+  const toggleSubmenu = (which: "io" | "sys") => {
+    if (openSub === which) {
+      setOpenSub(null);
+      setMenuShift(0);
+      setSubAnchor(null);
+      return;
+    }
+    const wrapperRect = menuRef.current?.getBoundingClientRect();
+    const layout = computeSubmenuLayout(
+      window.innerWidth,
+      window.innerHeight,
+      wrapperRect?.right ?? window.innerWidth - 6,
+      wrapperRect?.top ?? window.innerHeight - 34,
+    );
+    setMenuShift(layout.shift);
+    setSubAnchor(layout.anchor);
+    setOpenSub(which);
+  };
 
   const systemTools = [
     { name: "计算器", target: "calc.exe" },
@@ -116,16 +151,23 @@ export default function GroupPanel() {
     const handleClickOutside = (e: MouseEvent) => {
       // 只处理左键点击，右键点击由各自的contextmenu处理器处理
       if (e.button !== 0) return;
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setShowMenu(false);
-        setOpenSub(null);
-      }
+      const inMenu = menuRef.current?.contains(e.target as Node);
+      const inSubmenu = submenuRef.current?.contains(e.target as Node);
+      if (!inMenu && !inSubmenu) closeMenu();
       setContextMenu(null);
       setTabContextMenu(null);
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
+
+  // 窗口尺寸变化后原坐标就失效了，直接收起菜单，下次打开重新计算
+  useEffect(() => {
+    if (!openSub) return;
+    const onResize = () => closeMenu();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [openSub]);
 
   // 所有对话框都由这里托管：托盘事件和应用内总线（标题栏菜单）都收敛到同一个入口。
   useEffect(() => {
@@ -391,7 +433,7 @@ export default function GroupPanel() {
     } catch (err) {
       notifyError(err, "导出失败");
     }
-    setShowMenu(false);
+    closeMenu();
   };
 
   const handleImport = async () => {
@@ -407,7 +449,7 @@ export default function GroupPanel() {
     } catch (err) {
       notifyError(err, "导入配置失败");
     }
-    setShowMenu(false);
+    closeMenu();
   };
 
   const handleSystemCommand = async (action: string) => {
@@ -650,57 +692,33 @@ export default function GroupPanel() {
         <div className="bottom-right">
           <button className="tool-btn" title="锁定" onClick={() => setIsLocked(true)}><Icon name="lock" /></button>
           <div className="menu-wrapper" ref={menuRef}>
-            <button className="tool-btn menu-btn" title="菜单" onClick={() => { setShowMenu(!showMenu); if (showMenu) setOpenSub(null); }}><Icon name="menu" size={17} /></button>
+            <button className="tool-btn menu-btn" title="菜单" onClick={() => { if (showMenu) closeMenu(); else setShowMenu(true); }}><Icon name="menu" size={17} /></button>
             {showMenu && (
-              <div className="popup-menu">
-                <div className="menu-item" onClick={() => { setShowSkin(true); setShowMenu(false); }}><Icon name="palette" size={14} /> 皮肤管理</div>
-                <div className="menu-item" onClick={() => { setShowHotkey(true); setShowMenu(false); }}><Icon name="keyboard" size={14} /> 热键设置</div>
-                <div className="menu-item" onClick={() => { setShowTask(true); setShowMenu(false); }}><Icon name="clock" size={14} /> 计划任务</div>
-                <div className="menu-item" onClick={() => { setShowPlugin(true); setShowMenu(false); }}><Icon name="package" size={14} /> 插件管理</div>
+              <div className="popup-menu" style={menuShift > 0 ? { right: menuShift } : undefined}>
+                <div className="menu-item" onClick={() => { setShowSkin(true); closeMenu(); }}><Icon name="palette" size={14} /> 皮肤管理</div>
+                <div className="menu-item" onClick={() => { setShowHotkey(true); closeMenu(); }}><Icon name="keyboard" size={14} /> 热键设置</div>
+                <div className="menu-item" onClick={() => { setShowTask(true); closeMenu(); }}><Icon name="clock" size={14} /> 计划任务</div>
+                <div className="menu-item" onClick={() => { setShowPlugin(true); closeMenu(); }}><Icon name="package" size={14} /> 插件管理</div>
                 <div className="menu-divider" />
-                <div className="menu-item has-submenu" onClick={() => setOpenSub(openSub === "io" ? null : "io")}>
+                <div
+                  className={`menu-item has-submenu ${openSub === "io" ? "sub-open" : ""}`}
+                  onClick={() => toggleSubmenu("io")}
+                >
                   <Icon name="swap" size={14} /> 导入 / 导出
-                  <Icon name={openSub === "io" ? "chevronDown" : "chevronRight"} size={12} className="submenu-arrow" />
+                  <Icon name="chevronRight" size={12} className="submenu-arrow" />
                 </div>
-                {openSub === "io" && (
-                  <>
-                    <div className="menu-item submenu-item" onClick={() => { setShowVStartImport(true); setShowMenu(false); }}>从音速启动导入</div>
-                    <div className="menu-item submenu-item" onClick={() => { setShowImport(true); setShowMenu(false); }}>批量导入快捷方式</div>
-                    <div className="menu-divider" />
-                    <div className="menu-item submenu-item" onClick={handleImport}>导入配置文件</div>
-                    <div className="menu-item submenu-item" onClick={handleExport}>导出配置文件</div>
-                  </>
-                )}
-                <div className="menu-item has-submenu" onClick={() => setOpenSub(openSub === "sys" ? null : "sys")}>
+                <div
+                  className={`menu-item has-submenu ${openSub === "sys" ? "sub-open" : ""}`}
+                  onClick={() => toggleSubmenu("sys")}
+                >
                   <Icon name="sliders" size={14} /> 系统工具
-                  <Icon name={openSub === "sys" ? "chevronDown" : "chevronRight"} size={12} className="submenu-arrow" />
+                  <Icon name="chevronRight" size={12} className="submenu-arrow" />
                 </div>
-                {openSub === "sys" && (
-                  <>
-                    <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("lock"); setShowMenu(false); }}>锁定屏幕</div>
-                    <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("sleep"); setShowMenu(false); }}>睡眠</div>
-                    <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("hibernate"); setShowMenu(false); }}>休眠</div>
-                    <div className="menu-divider" />
-                    <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("empty_recycle_bin"); setShowMenu(false); }}>清空回收站</div>
-                    <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("screenshot"); setShowMenu(false); }}>截图</div>
-                    <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("trim_memory"); setShowMenu(false); }}>释放内存</div>
-                    <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("task_manager"); setShowMenu(false); }}>任务管理器</div>
-                    <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("control_panel"); setShowMenu(false); }}>控制面板</div>
-                    <div className="menu-divider" />
-                    <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("volume_down"); setShowMenu(false); }}>音量 -</div>
-                    <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("volume_up"); setShowMenu(false); }}>音量 +</div>
-                    <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("volume_mute"); setShowMenu(false); }}>静音</div>
-                    <div className="menu-divider" />
-                    <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("logoff"); setShowMenu(false); }}>注销</div>
-                    <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("restart"); setShowMenu(false); }}>重启</div>
-                    <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("shutdown"); setShowMenu(false); }}>关机</div>
-                  </>
-                )}
                 <div className="menu-divider" />
-                <div className="menu-item" onClick={() => { setShowSettings(true); setShowMenu(false); }}><Icon name="settings" size={14} /> 设置</div>
-                <div className="menu-item" onClick={() => { setShowAbout(true); setShowMenu(false); }}><Icon name="info" size={14} /> 关于</div>
+                <div className="menu-item" onClick={() => { setShowSettings(true); closeMenu(); }}><Icon name="settings" size={14} /> 设置</div>
+                <div className="menu-item" onClick={() => { setShowAbout(true); closeMenu(); }}><Icon name="info" size={14} /> 关于</div>
                 <div className="menu-divider" />
-                <div className="menu-item" onClick={() => { setShowMenu(false); invoke("exit_app").catch(() => getCurrentWindow().hide()); }}><Icon name="logout" size={14} /> 退出</div>
+                <div className="menu-item" onClick={() => { closeMenu(); invoke("exit_app").catch(() => getCurrentWindow().hide()); }}><Icon name="logout" size={14} /> 退出</div>
               </div>
             )}
           </div>
@@ -844,6 +862,50 @@ export default function GroupPanel() {
           onClose={() => setShowImport(false)}
           onImported={(_groupId, count) => alert(count > 0 ? `已导入 ${count} 个快捷方式` : "没有新增条目（可能已存在）")}
         />,
+        document.body,
+      )}
+
+      {/* 右侧展开的二级菜单：用 portal 以免被主菜单的滚动容器裁掉 */}
+      {openSub && subAnchor && createPortal(
+        <div
+          ref={submenuRef}
+          className="popup-submenu"
+          style={{ left: subAnchor.left, bottom: subAnchor.bottom }}
+        >
+          {openSub === "io" ? (
+            <>
+              <div className="menu-item submenu-item" onClick={() => { setShowVStartImport(true); closeMenu(); }}>从音速启动导入</div>
+              <div className="menu-item submenu-item" onClick={() => { setShowImport(true); closeMenu(); }}>批量导入快捷方式</div>
+              <div className="menu-divider" />
+              <div className="menu-item submenu-item" onClick={handleImport}>导入配置文件</div>
+              <div className="menu-item submenu-item" onClick={handleExport}>导出配置文件</div>
+            </>
+          ) : (
+            <>
+              <div className="menu-menu-label">屏幕 / 电源</div>
+              <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("lock"); closeMenu(); }}>锁定屏幕</div>
+              <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("sleep"); closeMenu(); }}>睡眠</div>
+              <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("hibernate"); closeMenu(); }}>休眠</div>
+              <div className="menu-divider" />
+              <div className="menu-menu-label">系统操作</div>
+              <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("empty_recycle_bin"); closeMenu(); }}>清空回收站</div>
+              <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("screenshot"); closeMenu(); }}>截图</div>
+              <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("trim_memory"); closeMenu(); }}>释放内存</div>
+              <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("task_manager"); closeMenu(); }}>任务管理器</div>
+              <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("control_panel"); closeMenu(); }}>控制面板</div>
+              <div className="menu-divider" />
+              <div className="menu-menu-label">音量</div>
+              <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("volume_down"); closeMenu(); }}>音量 -</div>
+              <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("volume_up"); closeMenu(); }}>音量 +</div>
+              <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("volume_mute"); closeMenu(); }}>静音</div>
+              <div className="menu-divider" />
+              <div className="menu-menu-label">会话</div>
+              <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("logoff"); closeMenu(); }}>注销</div>
+              <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("restart"); closeMenu(); }}>重启</div>
+              <div className="menu-item submenu-item" onClick={() => { handleSystemCommand("shutdown"); closeMenu(); }}>关机</div>
+            </>
+          )}
+        </div>,
         document.body,
       )}
     </div>

@@ -320,7 +320,8 @@
   position: absolute;
   bottom: 100%;
   right: 0;
-  width: 160px;
+  /* 窗口默认只有 300px 宽：主菜单 + 右侧子菜单必须都收得窄 */
+  width: 144px;
   background: var(--bg-primary, #ffffff);
   border: 1px solid var(--border-color, #e0e0e0);
   box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.15);
@@ -328,7 +329,6 @@
   padding: 4px 0;
   z-index: 1000;
   margin-bottom: 4px;
-  /* 菜单项较多，窗口默认仅 600px 高：超出时滚动，避免顶部跑出窗口 */
   max-height: calc(100vh - 70px);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -337,9 +337,10 @@
 .menu-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 12px;
-  font-size: 12px;
+  gap: 6px;
+  padding: 7px 10px;
+  font-size: 11px;
+  white-space: nowrap;
   color: var(--text-primary, #333333);
   cursor: pointer;
 
@@ -348,9 +349,12 @@
   }
 }
 
-/* 可展开项（导入/导出）：点击在下方缩进展开。
-   不用左侧 flyout——主菜单贴右边界且窗口默认仅 300px 宽，横向放不下。 */
 .menu-item.has-submenu {
+  &.sub-open {
+    background: var(--hover-bg, #e8f0fe);
+    box-shadow: inset 2px 0 0 var(--primary-color, #4a90d9);
+  }
+
   .submenu-arrow {
     margin-left: auto;
     color: var(--text-secondary, #999999);
@@ -358,13 +362,34 @@
 }
 
 .menu-item.submenu-item {
-  padding-left: 34px;
-  font-size: 12px;
+  padding-left: 10px;
+  font-size: 11px;
+}
+
+/* 右侧子菜单：fixed + portal，跟着触发项的位置走，不被主菜单滚动区裁切 */
+.popup-submenu {
+  position: fixed;
+  width: 140px;
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg-primary, #ffffff);
+  border: 1px solid var(--border-color, #e0e0e0);
+  border-radius: 4px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+  padding: 4px 0;
+  z-index: 1001;
+}
+
+.menu-menu-label {
+  padding: 4px 10px 2px;
+  font-size: 10px;
+  color: var(--text-secondary, #999999);
 }
 
 .menu-icon {
-  font-size: 14px;
-  width: 18px;
+  font-size: 13px;
+  width: 16px;
   text-align: center;
 }
 

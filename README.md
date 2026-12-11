@@ -68,14 +68,14 @@ pnpm tauri build --bundles nsis     # 只打 NSIS，跳过需要 WiX 的 MSI
 
 | 形式 | 产物 | 适用 |
 |------|------|------|
-| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.4.4_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
-| 便携版 | `release/GStart-1.4.4-x64-portable.zip` | 解压即用，数据留在程序目录 |
+| 安装版 | `src-tauri/target/release/bundle/nsis/GStart_1.4.5_x64-setup.exe` | 常规安装，写开始菜单与卸载项 |
+| 便携版 | `release/GStart-1.4.5-x64-portable.zip` | 解压即用，数据留在程序目录 |
 
 便携版打包（不依赖 NSIS，可随时重新生成）：
 
 ```bash
-mkdir -p release/GStart-1.4.4-portable
-cp src-tauri/target/release/gstart.exe release/GStart-1.4.4-portable/
+mkdir -p release/GStart-1.4.5-portable
+cp src-tauri/target/release/gstart.exe release/GStart-1.4.5-portable/
 # 附一份 README.txt 说明解压位置、迁移方式与卸载步骤，再压成 zip
 ```
 
@@ -124,6 +124,13 @@ GStart/
 
 ## 版本历史
 
+- **v1.4.5** - 窄窗口布局修正
+  - 修「从音速启动导入」底部按钮看不到：之前把 4 个元素挤在一行，300px 宽窗口里
+    复选框 + 统计文字把「取消 / 开始导入」顶出可视区。现在统计文字与按钮各自独占一行，
+    按钮右对齐，窄窗口下完整可见
+  - 二级菜单改成**在右侧展开**（portal + 固定定位），不再在原位置内联把主菜单往下顶。
+    展开时主菜单自动左移腾出空间，两个菜单仍都在窗口内；再次点击同一项或点空白处收起
+  - 主菜单宽度收到 144px、字号 11px，子菜单 140px，按窗口边界自动计算位移
 - **v1.4.4** - 功能菜单整理
   - **修一个看不到菜单的 bug**：原来的功能菜单有 25 项、高约 844px，而窗口默认只有 600px。
     菜单从底部向上展开，最上面 7 项（皮肤管理…导入配置）被裁到窗口外，且没有滚动条翻回去

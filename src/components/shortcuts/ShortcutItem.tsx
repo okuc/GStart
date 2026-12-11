@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useShortcutStore, Shortcut } from "../../stores/shortcutStore";
 import ShortcutEditDialog from "./ShortcutEditDialog";
 import Icon, { type IconName } from "../common/Icon";
+import { toast, notifyError } from "../../lib/toast";
 import "./ShortcutItem.scss";
 
 interface Props {
@@ -107,15 +108,17 @@ export default function ShortcutItem({ shortcut, dropBefore, dropAfter, selected
 
   const handleRefreshFavicon = async () => {
     setShowCtx(false);
+    toast("正在获取网站图标…", "info");
     try {
       const favicon = await invoke<{ dataUrl: string }>("fetch_favicon", { url: shortcut.target });
       if (favicon?.dataUrl) {
         await updateShortcut(shortcut.id, { iconCache: favicon.dataUrl, id: shortcut.id });
+        toast("网站图标已更新", "success");
       } else {
-        alert("未能获取网站图标");
+        toast("未能获取网站图标");
       }
     } catch (err) {
-      alert("获取网站图标失败：" + err);
+      notifyError(err, "获取网站图标失败");
     }
   };
 

@@ -13,6 +13,8 @@ vi.mock("@tauri-apps/api/window", () => ({
     setFocus: vi.fn(),
     isVisible: vi.fn().mockResolvedValue(true),
     setAlwaysOnTop: vi.fn(),
+    startDragging: vi.fn().mockResolvedValue(undefined),
+    minimize: vi.fn(),
     onCloseRequested: vi.fn(),
     onFocusChanged: vi.fn().mockResolvedValue(() => {}),
   }),

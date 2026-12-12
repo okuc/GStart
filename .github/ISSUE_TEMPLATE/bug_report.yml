@@ -1,0 +1,68 @@
+name: Bug 报告
+description: 报告一个可复现的问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。请尽量把复现步骤写清楚，否则很难定位。
+        如果问题与「从音速启动导入」有关，请说明数据版本（如 VStart 5.7）以及导入结果提示。
+  - type: input
+    id: version
+    attributes:
+      label: GStart 版本
+      description: 见「设置 → 关于」，例如 v1.4.20
+      placeholder: v1.4.20
+    validations:
+      required: true
+  - type: dropdown
+    id: package
+    attributes:
+      label: 使用的包
+      options:
+        - 安装版（setup.exe）
+        - 便携版（portable.zip）
+        - 自行编译
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: 操作系统
+      placeholder: Windows 10 22H2 / Windows 11 23H2
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 从启动程序开始，按顺序写清每一步操作
+      placeholder: |
+        1. 打开程序
+        2. 点击……
+        3. 看到……
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 有报错弹窗或日志请一并贴出
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志 / 截图
+      description: |
+        启动失败日志在 %TEMP%\gstart-startup-error.log；
+        其它问题可截图说明。直接把图片拖进输入框即可。
+    validations:
+      required: false

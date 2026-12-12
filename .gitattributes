@@ -1,0 +1,34 @@
+# 统一换行，避免 Windows / Linux 贡献者互相污染 diff
+* text=auto eol=lf
+
+*.rs    text eol=lf
+*.ts    text eol=lf
+*.tsx   text eol=lf
+*.js    text eol=lf
+*.json  text eol=lf
+*.scss  text eol=lf
+*.md    text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.toml  text eol=lf
+*.html  text eol=lf
+*.svg   text eol=lf
+
+# 二进制资源，不做行尾转换与文本 diff
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.icns binary
+*.exe  binary
+*.dll  binary
+*.zip  binary
+*.vdb  binary
+*.vst  binary
+*.db   binary
+
+# 锁文件与构建产物折叠显示
+pnpm-lock.yaml linguist-generated=true -diff
+Cargo.lock     linguist-generated=true -diff
+docs/*.html    linguist-documentation=true

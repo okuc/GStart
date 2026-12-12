@@ -5,7 +5,7 @@
   <a href="https://tauri.app"><img src="https://img.shields.io/badge/Tauri-2.x-24c8db.svg" alt="Tauri 2"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-lightgrey.svg" alt="Windows 10 / 11">
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.4.20-success.svg" alt="v1.4.20"></a>
-  <a href="https://gitee.com/{{GITEE_OWNER}}/GStart"><img src="https://img.shields.io/badge/Gitee-国内镜像-c71d23.svg" alt="Gitee"></a>
+  <a href="https://gitee.com/okuc/GStart"><img src="https://img.shields.io/badge/Gitee-国内镜像-c71d23.svg" alt="Gitee"></a>
 </p>
 
 使用 Tauri 2 + React + TypeScript 构建的桌面快速启动工具，可导入 VStart 5.x（音速启动）的历史数据，方便老用户迁移。
@@ -16,7 +16,7 @@
 
 ## 下载
 
-发布包见 [Releases](https://github.com/okuc/GStart/releases/latest)，国内可用 [Gitee 发行版](https://gitee.com/{{GITEE_OWNER}}/GStart/releases)。
+发布包见 [Releases](https://github.com/okuc/GStart/releases/latest)，国内可用 [Gitee 发行版](https://gitee.com/okuc/GStart/releases)。
 
 | 形式 | 文件 | 适用 |
 |------|------|------|
@@ -176,7 +176,7 @@ GStart/
 
 欢迎提 Issue 与 PR。开发环境、代码约定与提交规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-- 主仓库在 GitHub，[Gitee](https://gitee.com/{{GITEE_OWNER}}/GStart) 为国内镜像，**同一问题请只在一处提交**
+- 主仓库在 GitHub，[Gitee](https://gitee.com/okuc/GStart) 为国内镜像，**同一问题请只在一处提交**
 - 安全问题请按 [SECURITY.md](SECURITY.md) 私下报告，不要开公开 Issue
 - 界面问题请附截图，并说明窗口宽度（默认 300px，可拉伸）
 

@@ -7,7 +7,7 @@
 | 平台 | 地址 | 用途 |
 |------|------|------|
 | GitHub | https://github.com/okuc/GStart | **主仓库**，Issue / PR / Release 都在这里 |
-| Gitee | https://gitee.com/{{GITEE_OWNER}}/GStart | 国内镜像，方便访问；Issue 同样会看 |
+| Gitee | https://gitee.com/okuc/GStart | 国内镜像，方便访问；Issue 同样会看 |
 
 两个平台的代码内容一致，但**请不要在两边重复提交同一个 Issue 或 PR**，选一个就好，避免跟踪混乱。
 

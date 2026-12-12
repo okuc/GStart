@@ -21,14 +21,18 @@ const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 
 /// 发布平台。顺序即查询顺序：国内网络访问 GitHub 常常超时，所以 Gitee 作为
 /// 第一回退；两个都拿不到才算失败。
-const RELEASE_SOURCES: [(&str, &str); 2] = [
+/// 第三项是该站点「某个标签的发布页」前缀 —— Gitee 的 Release JSON 里没有
+/// `html_url`，只能自己拼。
+const RELEASE_SOURCES: [(&str, &str, &str); 2] = [
     (
         "GitHub",
         "https://api.github.com/repos/okuc/GStart/releases/latest",
+        "https://github.com/okuc/GStart/releases/tag/",
     ),
     (
         "Gitee",
         "https://gitee.com/api/v5/repos/okuc/GStart/releases/latest",
+        "https://gitee.com/okuc/GStart/releases/tag/",
     ),
 ];
 
@@ -83,27 +87,28 @@ struct ReleaseAsset {
     browser_download_url: String,
 }
 
-/// 下载链接优先给安装包，其次便携包，最后退回 Release 页面。
-/// 用户点「前往下载」时直接拿到能装的文件，比再翻一次发布页省事。
+/// 下载链接只认自己的产物：`-setup.exe` > 其它 `.exe` > 带 portable 的 zip。
+/// Gitee 的 Release 附件里常混着平台自动生成的源码包（`xxx.zip` / `xxx.tar.gz`），
+/// 点进去会让用户下一份源码，所以宁可退回发布页。
 fn pick_download_url(payload: &ReleasePayload) -> Option<String> {
-    let rank = |name: &str| -> u8 {
+    let rank = |name: &str| -> Option<u8> {
         let lower = name.to_ascii_lowercase();
         if lower.ends_with("-setup.exe") || (lower.contains("setup") && lower.ends_with(".exe")) {
-            0
+            Some(0)
         } else if lower.ends_with(".exe") {
-            1
-        } else if lower.ends_with(".zip") {
-            2
+            Some(1)
+        } else if lower.contains("portable") && lower.ends_with(".zip") {
+            Some(2)
         } else {
-            3
+            None
         }
     };
     let mut assets: Vec<&ReleaseAsset> = payload
         .assets
         .iter()
-        .filter(|a| !a.browser_download_url.is_empty())
+        .filter(|a| !a.browser_download_url.is_empty() && rank(&a.name).is_some())
         .collect();
-    assets.sort_by_key(|a| rank(&a.name));
+    assets.sort_by_key(|a| rank(&a.name).unwrap_or(3));
     assets
         .first()
         .map(|a| a.browser_download_url.clone())
@@ -111,12 +116,17 @@ fn pick_download_url(payload: &ReleasePayload) -> Option<String> {
 }
 
 /// 把 Release JSON 归一化成 manifest。tag 形如 `v1.4.20`，版本号比较里会去掉 v。
-fn release_to_manifest(payload: ReleasePayload, source: &str) -> Result<UpdateManifest, String> {
+/// `page_base` 用于 Gitee 这类没有 `html_url` 的平台：拿不到附件时拼发布页链接。
+fn release_to_manifest(
+    payload: ReleasePayload,
+    source: &str,
+    page_base: &str,
+) -> Result<UpdateManifest, String> {
     let version = payload.tag_name.trim().to_string();
     if version.is_empty() {
         return Err("Release 缺少 tag_name".to_string());
     }
-    let mut manifest = UpdateManifest::new(version);
+    let mut manifest = UpdateManifest::new(version.clone());
     // Release 说明优先用正文，正文为空时退回标题
     manifest.notes = payload
         .body
@@ -125,7 +135,13 @@ fn release_to_manifest(payload: ReleasePayload, source: &str) -> Result<UpdateMa
         .filter(|s| !s.is_empty())
         .map(str::to_string)
         .or_else(|| payload.name.clone());
-    manifest.url = pick_download_url(&payload);
+    manifest.url = pick_download_url(&payload).or_else(|| {
+        if page_base.is_empty() {
+            None
+        } else {
+            Some(format!("{page_base}{version}"))
+        }
+    });
     manifest.source = Some(source.to_string());
     Ok(manifest)
 }
@@ -222,7 +238,7 @@ fn check_update_blocking(manifest_url: Option<String>) -> Result<UpdateCheckResu
 /// 两个都失败时把两边的错误都带出来，方便用户判断是网络还是仓库还没发版。
 fn fetch_latest_release() -> Result<UpdateManifest, String> {
     let mut errors: Vec<String> = Vec::new();
-    for (label, url) in RELEASE_SOURCES {
+    for (label, url, page_base) in RELEASE_SOURCES {
         match crate::commands::http::download(url, MAX_MANIFEST_BYTES)
             .map_err(|e| e.to_string())
             .and_then(|bytes| {
@@ -233,7 +249,7 @@ fn fetch_latest_release() -> Result<UpdateManifest, String> {
                             .map_err(|e| format!("返回内容不是 Release JSON：{e}"))
                     })
             })
-            .and_then(|payload| release_to_manifest(payload, label))
+            .and_then(|payload| release_to_manifest(payload, label, page_base))
         {
             Ok(manifest) => return Ok(manifest),
             Err(e) => errors.push(format!("{label}: {e}")),
@@ -313,7 +329,12 @@ mod tests {
             ]
         }"#;
         let payload: ReleasePayload = serde_json::from_str(json).unwrap();
-        let m = release_to_manifest(payload, "GitHub").unwrap();
+        let m = release_to_manifest(
+            payload,
+            "GitHub",
+            "https://github.com/okuc/GStart/releases/tag/",
+        )
+        .unwrap();
         assert_eq!(m.version, "v1.5.0");
         assert_eq!(m.source.as_deref(), Some("GitHub"));
         assert!(m.notes.unwrap().contains("修复"));
@@ -323,16 +344,20 @@ mod tests {
 
     #[test]
     fn parses_gitee_release_payload() {
-        // Gitee 的 Release 也可能没有 assets，此时退回 Release 页面
+        // Gitee 的 JSON 没有 html_url，附件也没有时要自己拼发布页
         let json = r#"{
             "tag_name": "v1.4.21",
             "name": "v1.4.21",
             "body": "",
-            "html_url": "https://gitee.com/okuc/GStart/releases/tag/v1.4.21",
             "assets": []
         }"#;
         let payload: ReleasePayload = serde_json::from_str(json).unwrap();
-        let m = release_to_manifest(payload, "Gitee").unwrap();
+        let m = release_to_manifest(
+            payload,
+            "Gitee",
+            "https://gitee.com/okuc/GStart/releases/tag/",
+        )
+        .unwrap();
         assert_eq!(m.version, "v1.4.21");
         assert_eq!(m.source.as_deref(), Some("Gitee"));
         // 正文为空时退回标题
@@ -344,10 +369,34 @@ mod tests {
     }
 
     #[test]
+    fn gitee_source_archive_is_not_treated_as_installer() {
+        // Gitee 常见的是自动生成的源码包，点进去只会下一份源码
+        let json = r#"{
+            "tag_name": "v1.4.21",
+            "assets": [
+                {"name": "v1.4.21.zip", "browser_download_url": "https://gitee.com/x/archive/v1.4.21.zip"},
+                {"name": "v1.4.21.tar.gz", "browser_download_url": "https://gitee.com/x/archive/v1.4.21.tar.gz"}
+            ]
+        }"#;
+        let payload: ReleasePayload = serde_json::from_str(json).unwrap();
+        let m = release_to_manifest(
+            payload,
+            "Gitee",
+            "https://gitee.com/okuc/GStart/releases/tag/",
+        )
+        .unwrap();
+        assert_eq!(
+            m.url.as_deref(),
+            Some("https://gitee.com/okuc/GStart/releases/tag/v1.4.21"),
+            "源码包不能当成下载地址"
+        );
+    }
+
+    #[test]
     fn release_without_tag_is_rejected() {
         let json = r#"{"name":"无 tag","assets":[]}"#;
         let payload: ReleasePayload = serde_json::from_str(json).unwrap();
-        assert!(release_to_manifest(payload, "GitHub").is_err());
+        assert!(release_to_manifest(payload, "GitHub", "").is_err());
     }
 
     #[test]
@@ -355,6 +404,6 @@ mod tests {
         // GitHub 触发限流时返回的是 {"message": "..."}，不能当成新版本
         let json = r#"{"message":"API rate limit exceeded"}"#;
         let payload: ReleasePayload = serde_json::from_str(json).unwrap();
-        assert!(release_to_manifest(payload, "GitHub").is_err());
+        assert!(release_to_manifest(payload, "GitHub", "").is_err());
     }
 }

@@ -6,6 +6,8 @@ pnpm-store/
 dist/
 src-tauri/target/
 src-tauri/target*/
+src-tauri/tb/
+src-tauri/test.lock
 .tmp/
 src-tauri/gen/
 
@@ -26,3 +28,14 @@ Thumbs.db
 
 # 打包产物
 release/
+
+# TypeScript 增量编译缓存
+*.tsbuildinfo
+
+# 本地实验/临时目录（不属于项目内容）
+.deletetest/
+.stale/
+
+# AI 助手本地工作记录与配置，不入库
+.workbuddy/
+.claude/

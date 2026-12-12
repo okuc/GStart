@@ -277,7 +277,9 @@ export default function SettingsDialog({ onClose, onOpenHotkey }: Props) {
                 {manifestSaved ? "已保存" : "保存"}
               </button>
             </div>
-            <div className="settings-hint">在「关于」中点击“检查更新”时读取该 JSON</div>
+            <div className="settings-hint">
+              留空时依次查询 GitHub 与 Gitee 的最新 Release；填了地址则只读该 JSON（字段：version、notes、url）
+            </div>
           </div>
 
           <div className="settings-group">

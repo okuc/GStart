@@ -149,5 +149,10 @@
 
       a { color: var(--primary-color, #4a90d9); }
     }
+
+    .update-source {
+      color: var(--text-secondary, #888);
+      margin-left: 2px;
+    }
   }
 }

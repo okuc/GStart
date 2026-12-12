@@ -51,6 +51,7 @@
 - **自动备份** - 每天首次启动自动快照，保留最近 7 份，可一键回滚
 - **多选批量操作** - Ctrl/Shift 多选后批量删除或移动分组
 - **分组密码** - 敏感分组可设密码，解锁状态仅在本次会话有效
+- **检查更新** - 直连 GitHub / Gitee 的最新 Release，任一站点可达即可提示新版本
 
 ## 技术栈
 
@@ -160,7 +161,7 @@ GStart/
 
 完整记录见 [CHANGELOG.md](CHANGELOG.md)。
 
-- **v1.4.20** - 修复「打开插件面板再关上后托盘菜单弹不出、主窗口关不掉」的显示/隐藏回环，并补齐自动隐藏的弹层白名单
+- **v1.4.20** - 检查更新改读 GitHub / Gitee 的最新 Release（GitHub 优先、Gitee 兜底），并修复「打开插件面板再关上后托盘菜单弹不出」的显示/隐藏回环
 - **v1.4.19** - 音速启动导入支持 `#ShutDown`、`#LockMe` 等内置系统动作，导入结果会写出被跳过的 `!` 插件名称
 - **v1.4.18** - 只写程序名的系统项（`calc.exe`、`devmgmt.msc`）也能按 System32 / PATH / App Paths 还原后取到图标
 - **v1.4.17** - 目标已失效的项改用音速启动图标缓存（`VIcon.idx` + `VIcon.VDB`）兜底
@@ -179,6 +180,31 @@ GStart/
 - 主仓库在 GitHub，[Gitee](https://gitee.com/okuc/GStart) 为国内镜像，**同一问题请只在一处提交**
 - 安全问题请按 [SECURITY.md](SECURITY.md) 私下报告，不要开公开 Issue
 - 界面问题请附截图，并说明窗口宽度（默认 300px，可拉伸）
+
+## 发布新版本
+
+程序内的「检查更新」读的是发布平台的**最新 Release**，所以发版必须「打标签 + 发布 Release」；只推 tag 而不建 Release 是检测不到的。
+
+版本号三处需保持一致：`package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json`。
+
+GitHub 为主仓库，推 `v*` 标签即由 CI 出包：
+
+```bash
+git tag v1.5.0
+git push origin v1.5.0
+```
+
+`.github/workflows/release.yml` 会打包 NSIS 安装包与便携 zip，附 `SHA256SUMS.txt` 发布到 GitHub Releases。
+
+Gitee 为国内镜像，代码用「从 GitHub 导入」保持同步，Release 在 Gitee 上新建同名标签并粘贴同一份说明；也可以走 API：
+
+```bash
+curl -X POST "https://gitee.com/api/v5/repos/okuc/GStart/releases" \
+  -d "access_token=$GITEE_TOKEN" \
+  -d "tag_name=v1.5.0" -d "name=v1.5.0" -d "body=<与 GitHub 相同的说明>"
+```
+
+两边的 Release 说明保持一致即可。客户端先查 GitHub、超时或 4xx 时自动回退 Gitee，因此**任一站点可用就能提示更新**；国内网络下通常是 Gitee 先命中。
 
 ## 许可证
 

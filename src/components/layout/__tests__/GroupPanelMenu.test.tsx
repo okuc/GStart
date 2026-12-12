@@ -1,5 +1,6 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { invoke } from "@tauri-apps/api/core";
 
 vi.mock("../../../stores/tabStore", () => ({
   useTabStore: () => ({
@@ -59,15 +60,39 @@ describe("GroupPanel 功能菜单", () => {
     expect(screen.getByText("从音速启动导入")).toBeInTheDocument();
   });
 
-  it("再点一次收起子菜单，主菜单回到原位", async () => {
+  it("悬停已经展开时再点同一项不会把子菜单收掉", async () => {
     render(<GroupPanel />);
     fireEvent.click(screen.getByTitle("菜单"));
-    fireEvent.click(screen.getByText("导入 / 导出"));
+    fireEvent.mouseEnter(screen.getByText("导入 / 导出"));
     expect(document.querySelector(".popup-submenu")).toBeTruthy();
 
     fireEvent.click(screen.getByText("导入 / 导出"));
-    expect(document.querySelector(".popup-submenu")).toBeNull();
+    expect(document.querySelector(".popup-submenu")).toBeTruthy();
     expect(document.querySelector(".popup-menu")).toBeTruthy();
+  });
+
+  it("移到没有子菜单的项上，二级菜单自动收起", async () => {
+    render(<GroupPanel />);
+    fireEvent.click(screen.getByTitle("菜单"));
+    fireEvent.mouseEnter(screen.getByText("导入 / 导出"));
+    expect(document.querySelector(".popup-submenu")).toBeTruthy();
+
+    fireEvent.mouseOver(screen.getByText("皮肤管理"));
+    await waitFor(() => expect(document.querySelector(".popup-submenu")).toBeNull());
+
+    // 主菜单本身还开着，只是子菜单收起了
+    expect(document.querySelector(".popup-menu")).toBeTruthy();
+  });
+
+  it("从导入/导出直接移到系统工具时，子菜单切换而不残留两个", async () => {
+    render(<GroupPanel />);
+    fireEvent.click(screen.getByTitle("菜单"));
+    fireEvent.mouseEnter(screen.getByText("导入 / 导出"));
+    fireEvent.mouseEnter(screen.getByText("系统工具"));
+
+    await waitFor(() => expect(screen.getByText("锁定屏幕")).toBeInTheDocument());
+    expect(document.querySelectorAll(".popup-submenu")).toHaveLength(1);
+    expect(screen.queryByText("从音速启动导入")).toBeNull();
   });
 
   it("鼠标悬停一级项即自动展开对应子菜单，无需点击", async () => {
@@ -78,6 +103,23 @@ describe("GroupPanel 功能菜单", () => {
     await waitFor(() => {
       expect(screen.getByText("锁定屏幕")).toBeInTheDocument();
       expect((document.querySelector(".popup-menu") as HTMLElement).className).toBe("popup-menu");
+    });
+  });
+
+  it("点缓存图标会调用后端重新提取全部图标", async () => {
+    vi.mocked(invoke).mockImplementation(async (cmd) => {
+      if (cmd === "refresh_all_icons") {
+        return { total: 3, updated: 2, failed: 1, skipped: 0 };
+      }
+      return null;
+    });
+
+    render(<GroupPanel />);
+    fireEvent.click(screen.getByTitle("菜单"));
+    fireEvent.click(screen.getByText("缓存图标"));
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("refresh_all_icons");
     });
   });
 });

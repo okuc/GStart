@@ -152,8 +152,7 @@ fn write_pack(pack: &SkinPack) -> Result<std::path::PathBuf, String> {
 }
 
 fn parse_pack(text: &str) -> Result<SkinPack, String> {
-    let pack: SkinPack =
-        serde_json::from_str(text).map_err(|e| format!("皮肤包格式错误: {e}"))?;
+    let pack: SkinPack = serde_json::from_str(text).map_err(|e| format!("皮肤包格式错误: {e}"))?;
     validate(&pack)?;
     Ok(pack)
 }
@@ -214,14 +213,17 @@ pub fn import_skin_pack(path: String) -> Result<SkinPackInfo, String> {
     Ok(to_info(pack, &saved))
 }
 
-/// 从链接下载并安装皮肤包
+/// 从链接下载并安装皮肤包（网络请求，放后台线程）
 #[tauri::command]
-pub fn download_skin_pack(url: String) -> Result<SkinPackInfo, String> {
-    let bytes = crate::commands::http::download(&url, MAX_PACK_BYTES)?;
-    let text = String::from_utf8(bytes).map_err(|_| "皮肤包内容不是 UTF-8 文本".to_string())?;
-    let pack = parse_pack(&text)?;
-    let path = write_pack(&pack)?;
-    Ok(to_info(pack, &path))
+pub async fn download_skin_pack(url: String) -> Result<SkinPackInfo, String> {
+    crate::commands::offload(move || {
+        let bytes = crate::commands::http::download(&url, MAX_PACK_BYTES)?;
+        let text = String::from_utf8(bytes).map_err(|_| "皮肤包内容不是 UTF-8 文本".to_string())?;
+        let pack = parse_pack(&text)?;
+        let path = write_pack(&pack)?;
+        Ok(to_info(pack, &path))
+    })
+    .await
 }
 
 /// 删除本地皮肤包（仅限 data/skins 目录内的文件）
@@ -313,7 +315,16 @@ mod tests {
 
     #[test]
     fn accepts_common_color_notations() {
-        for value in ["#fff", "#ffff", "#336699", "#33669980", "rgb(1,2,3)", "rgba(1,2,3,0.5)", "transparent", "TRANSPARENT"] {
+        for value in [
+            "#fff",
+            "#ffff",
+            "#336699",
+            "#33669980",
+            "rgb(1,2,3)",
+            "rgba(1,2,3,0.5)",
+            "transparent",
+            "TRANSPARENT",
+        ] {
             assert!(looks_like_color(value), "{value} 应被接受");
         }
         for value in ["", "#ggg", "#12345", "blue"] {

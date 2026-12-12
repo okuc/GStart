@@ -61,7 +61,7 @@ describe("ShortcutItem", () => {
   it("tooltip显示完整信息", () => {
     render(<ShortcutItem shortcut={mockShortcut} />);
     const item = document.querySelector(".shortcut-item");
-    expect(item).toHaveAttribute("title", "Chrome\nC:\\Program Files\\chrome.exe");
+    expect(item).toHaveAttribute("title", "Chrome\n目标（绝对路径）：C:\\Program Files\\chrome.exe");
   });
 
   it("Ctrl 点击只触发选择，不启动程序", () => {

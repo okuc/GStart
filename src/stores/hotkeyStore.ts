@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { notifyError, toast } from "../lib/toast";
+import { notifyError, notifyLaunchError, toast } from "../lib/toast";
 import { invoke } from "@tauri-apps/api/core";
 import { register, unregister, isRegistered } from "@tauri-apps/plugin-global-shortcut";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -60,13 +60,25 @@ async function executeAction(hotkey: Hotkey) {
 
   switch (hotkey.actionType) {
     case "toggle_window": {
+      // 统一走 backend：隐藏后再显示时，光调前端 show() 有时不会把窗口激活
+      // （窗口是 alwaysOnTop + skipTaskbar），看起来就像热键失效了
       const win = getCurrentWindow();
-      const visible = await win.isVisible();
-      if (visible) {
-        await win.hide();
-      } else {
-        await win.show();
-        await win.setFocus();
+      // 用后端的 Win32 可见性判断：Tauri 的 isVisible() 是缓存，
+      // 与我们直接 ShowWindow 的结果可能不一致，会把这个热键变成「反向」
+      const visible = await invoke<boolean>("is_main_window_visible").catch(() =>
+        win.isVisible()
+      );
+      try {
+        await invoke(visible ? "hide_main_window" : "show_main_window");
+      } catch (err) {
+        // 极端情况下退回前端 API，至少保证热键有反应
+        console.error("窗口切换失败，退回前端 API:", err);
+        if (visible) {
+          await win.hide();
+        } else {
+          await win.show();
+          await win.setFocus();
+        }
       }
       break;
     }
@@ -74,7 +86,10 @@ async function executeAction(hotkey: Hotkey) {
       if (hotkey.actionTarget) {
         try {
           await invoke("launch_shortcut", { id: hotkey.actionTarget });
-        } catch {}
+        } catch (err) {
+          // 热键按下后什么反应都没有最难排查，这里至少把原因说出来
+          notifyLaunchError(err);
+        }
       }
       break;
     case "system_action":

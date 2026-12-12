@@ -1,5 +1,14 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { toast, notifyError, onToast, __resetToastBus, type ToastMessage } from "../toast";
+import {
+  toast,
+  notifyError,
+  notifyLaunchError,
+  updateToast,
+  dismissToast,
+  onToast,
+  __resetToastBus,
+  type ToastMessage,
+} from "../toast";
 
 describe("toast 总线", () => {
   beforeEach(() => {
@@ -73,11 +82,58 @@ describe("toast 总线", () => {
     });
   });
 
+  describe("notifyLaunchError", () => {
+    it("后端已带前缀时不再叠加", () => {
+      const received: ToastMessage[] = [];
+      onToast((m) => received.push(m));
+      notifyLaunchError("启动失败：找不到目标文件\nD:\\a\\b.exe");
+      expect(received[0].text.match(/启动失败/g)).toHaveLength(1);
+      expect(received[0].text).toContain("D:\\a\\b.exe");
+    });
+
+    it("其它错误补上启动失败前缀", () => {
+      const received: ToastMessage[] = [];
+      onToast((m) => received.push(m));
+      notifyLaunchError("Shortcut not found: abc");
+      expect(received[0].text).toBe("启动失败：Shortcut not found: abc");
+    });
+  });
+
   it("__resetToastBus 清空订阅者（避免用例互相干扰）", () => {
     const spy = vi.fn();
     onToast(spy);
     __resetToastBus();
     toast("after reset");
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  describe("长任务进度条（sticky + 就地更新）", () => {
+    it("sticky 提示带标记，且 toast 返回可用 id", () => {
+      const received: ToastMessage[] = [];
+      onToast((m) => received.push(m));
+      const id = toast("正在处理…", "info", { sticky: true });
+      expect(received[0].id).toBe(id);
+      expect(received[0].sticky).toBe(true);
+    });
+
+    it("updateToast 复用同一个 id，不会新增一条", () => {
+      const received: ToastMessage[] = [];
+      onToast((m) => received.push(m));
+      const id = toast("正在处理…", "info", { sticky: true });
+      updateToast(id, "正在处理 12/284…");
+      expect(received).toHaveLength(2);
+      expect(received[1].id).toBe(id);
+      expect(received[1].text).toBe("正在处理 12/284…");
+      // 更新后回到普通提示，可以自动消失
+      expect(received[1].sticky).toBeFalsy();
+    });
+
+    it("dismissToast 用 dismissed 标记通知宿主移除", () => {
+      const received: ToastMessage[] = [];
+      onToast((m) => received.push(m));
+      const id = toast("正在处理…", "info", { sticky: true });
+      dismissToast(id);
+      expect(received[1]).toMatchObject({ id, dismissed: true });
+    });
   });
 });

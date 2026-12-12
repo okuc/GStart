@@ -13,6 +13,18 @@ use tauri::State;
 
 use crate::AppState;
 
+// ---------------------------------------------------------------------------
+// 裸命令名 → 真实路径
+//
+// VStart 数据里很常见只写程序名的条目：`calc.exe`、`cmd.exe`、`devmgmt.msc`、
+// `msconfig`……它们交给 ShellExecute 能正常启动（按 System32 / PATH 搜索），
+// 但**按路径取图标时必然为空**——文件在当前目录、PATH 里根本不存在。
+//
+// 因此这里只服务「需要真实路径」的场合（图标提取），启动流程仍然走
+// ShellExecute，不做任何改写：万一我们的查找顺序和系统不一致，也不会
+// 把一条本来能启动的条目改坏。
+// ---------------------------------------------------------------------------
+
 /// 相对路径前缀。用 `./` 而不是裸相对路径，是为了和 `notepad.exe`
 /// 这类靠 PATH 查找的系统命令区分开。
 pub const REL_PREFIX: &str = "./";
@@ -90,6 +102,280 @@ pub fn resolve_target_path(target: String, state: State<AppState>) -> Result<Str
 /// 判断是否为相对路径存储值。
 pub fn is_relative(raw: &str) -> bool {
     raw.trim_start().starts_with(REL_PREFIX)
+}
+
+/// 去掉包裹在路径外面的引号和首尾空白。
+///
+/// 老数据里很常见：VStart 的目标字段会带一对引号，用户从「属性」里复制路径
+/// 也常常把引号一起贴进来。这些引号如果原样交给 ShellExecute，会被当成
+/// 文件名的一部分，于是明明存在的程序也报「找不到文件」（错误码 2）；
+/// 交给 `cmd /c start` 更糟，命令行会被引号撑成 `"""D:\..."""` 直接解析失败。
+///
+/// Windows 文件名本身不允许引号，所以只要首尾成对/残缺的引号都可以安全剥掉。
+pub fn strip_wrapping_quotes(raw: &str) -> String {
+    let mut s = raw.trim().to_string();
+    loop {
+        let t = s.trim();
+        let mut next: Option<String> = None;
+        for (l, r) in [('"', '"'), ('\'', '\''), ('“', '”')] {
+            if t.len() > l.len_utf8() + r.len_utf8() && t.starts_with(l) && t.ends_with(r) {
+                next = Some(t[l.len_utf8()..t.len() - r.len_utf8()].trim().to_string());
+                break;
+            }
+        }
+        match next {
+            Some(v) => s = v,
+            None => break,
+        }
+    }
+    // 只剩一侧（复制时截断）也去掉
+    s.trim_matches(&['"', '\'', '“', '”'][..])
+        .trim()
+        .to_string()
+}
+
+/// 展开 `%VAR%` 形式的环境变量；未知变量与不成对的百分号原样保留。
+///
+/// 只用于需要真实路径的场合（图标提取），所以不做大小写归一、也不去引号。
+pub fn expand_env_vars(raw: &str) -> String {
+    if !raw.contains('%') {
+        return raw.to_string();
+    }
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(start) = rest.find('%') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        match after.find('%') {
+            // 只有 %NAME% 这种像变量名的才替换，`100%\a` 里的单撇不吞字符
+            Some(end) if end > 0 && !after[..end].contains(['\\', '/', ':']) => {
+                let name = &after[..end];
+                match std::env::var(name) {
+                    Ok(v) => out.push_str(&v),
+                    Err(_) => {
+                        out.push('%');
+                        out.push_str(name);
+                        out.push('%');
+                    }
+                }
+                rest = &after[end + 1..];
+            }
+            _ => {
+                out.push('%');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// 补全扩展名时的兜底（在 PATHEXT 之后追加，覆盖面板/管理工具这类非常规项）
+const COMMAND_EXTS: [&str; 6] = [".exe", ".com", ".bat", ".cmd", ".msc", ".cpl"];
+
+/// 裸命令名可能对应的文件名：本身带扩展名就只试它一个，
+/// 否则按 PATHEXT（系统真实规则）再补上 COMMAND_EXTS。
+fn command_file_names(name: &str) -> Vec<String> {
+    if Path::new(name).extension().is_some() {
+        return vec![name.to_string()];
+    }
+    let mut exts: Vec<String> = Vec::new();
+    if let Ok(pathext) = std::env::var("PATHEXT") {
+        for e in pathext
+            .split(';')
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        {
+            let e = e.to_lowercase();
+            if !exts.contains(&e) {
+                exts.push(e);
+            }
+        }
+    }
+    for e in COMMAND_EXTS {
+        let e = e.to_string();
+        if !exts.contains(&e) {
+            exts.push(e);
+        }
+    }
+    exts.iter().map(|e| format!("{name}{e}")).collect()
+}
+
+/// 按目录顺序、再按扩展名顺序找第一个存在的文件。
+fn find_in_dirs(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+    let names = command_file_names(name);
+    for dir in dirs {
+        for file in &names {
+            let candidate = dir.join(file);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+/// 裸命令名的查找目录，顺序对齐 Windows 的 SearchPath：
+/// System32 → SysWOW64 → Windows 根 → 程序自身目录 → PATH 各项。
+/// 重复项（PATH 里常有 System32）按大小写不敏感去重。
+fn command_search_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    let push = |p: PathBuf, dirs: &mut Vec<PathBuf>| {
+        if p.as_os_str().is_empty() {
+            return;
+        }
+        let key = p.to_string_lossy().to_lowercase();
+        if !dirs
+            .iter()
+            .any(|d| d.to_string_lossy().to_lowercase() == key)
+        {
+            dirs.push(p);
+        }
+    };
+
+    let root = std::env::var("SystemRoot")
+        .or_else(|_| std::env::var("windir"))
+        .unwrap_or_else(|_| "C:\\Windows".to_string());
+    let root = PathBuf::from(root);
+    push(root.join("System32"), &mut dirs);
+    push(root.join("SysWOW64"), &mut dirs);
+    push(root.clone(), &mut dirs);
+
+    // 免安装的小工具常被放在软件自己旁边，用户就只写了 `tool.exe`
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            push(parent.to_path_buf(), &mut dirs);
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        push(cwd, &mut dirs);
+    }
+    if let Ok(path) = std::env::var("PATH") {
+        for entry in path.split(';').map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            push(PathBuf::from(entry.trim_matches('"')), &mut dirs);
+        }
+    }
+    dirs
+}
+
+/// 把「只写了程序名」的目标还原成真实文件路径。
+///
+/// 返回 `None` 表示「这不是裸命令名，或确实找不到」——两种情况都应交回原流程，
+/// 让 ShellExecute / 原报错照旧处理。已经带分隔符或盘符的路径不做任何猜测，
+/// 只有展开环境变量后确实存在时才返回。
+pub fn resolve_command_path(raw: &str) -> Option<String> {
+    let cleaned = strip_wrapping_quotes(raw);
+    let expanded = expand_env_vars(&cleaned);
+    let s = expanded.trim();
+    if s.is_empty()
+        || s.contains("://")
+        || s.starts_with('#')
+        || s.starts_with('!')
+        || s.starts_with('>')
+    {
+        return None;
+    }
+    if s.contains('\\') || s.contains('/') || s.contains(':') {
+        return Path::new(s).is_file().then(|| s.to_string());
+    }
+    find_in_dirs(s, &command_search_dirs())
+        .or_else(|| app_paths_lookup(s))
+        .map(|p| p.to_string_lossy().to_string())
+}
+
+/// 注册表 App Paths 兜底：ShellExecute 能启动 `chrome.exe`、`msedge.exe`
+/// 靠的就是这个键，它们既不在 System32 也不在 PATH 里。
+#[cfg(target_os = "windows")]
+fn app_paths_lookup(name: &str) -> Option<PathBuf> {
+    let stem = if Path::new(name).extension().is_some() {
+        name.to_string()
+    } else {
+        format!("{name}.exe")
+    };
+    let subkey = format!("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{stem}");
+    for hive in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        if let Some(value) = read_default_string(hive, &subkey) {
+            let p = PathBuf::from(value.trim().trim_matches('"'));
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(not(target_os = "windows"))]
+fn app_paths_lookup(_name: &str) -> Option<PathBuf> {
+    None
+}
+
+#[cfg(target_os = "windows")]
+use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+
+/// 读注册表某个键的默认值（REG_SZ）。任何一步失败都返回 None，
+/// 注册表读不到不该影响图标提取本身。
+#[cfg(target_os = "windows")]
+fn read_default_string(
+    hive: windows_sys::Win32::System::Registry::HKEY,
+    subkey: &str,
+) -> Option<String> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, KEY_QUERY_VALUE,
+    };
+
+    let wide = |s: &str| -> Vec<u16> {
+        OsStr::new(s)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    };
+    let sub = wide(subkey);
+    let mut key: windows_sys::Win32::System::Registry::HKEY = std::ptr::null_mut();
+    unsafe {
+        if RegOpenKeyExW(hive, sub.as_ptr(), 0, KEY_QUERY_VALUE, &mut key) != 0 {
+            return None;
+        }
+        let mut buf = vec![0u8; 1024];
+        let mut len = buf.len() as u32;
+        let status = RegQueryValueExW(
+            key,
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            buf.as_mut_ptr(),
+            &mut len,
+        );
+        RegCloseKey(key);
+        if status != 0 || len < 2 {
+            return None;
+        }
+        let units: Vec<u16> = buf[..len as usize]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .take_while(|c| *c != 0)
+            .collect();
+        let s = String::from_utf16_lossy(&units);
+        if s.trim().is_empty() {
+            None
+        } else {
+            Some(s)
+        }
+    }
+}
+
+/// 按候选基准目录依次尝试，把绝对路径转成 `./` 存储值。
+/// 候选顺序与解析时一致：先设置里的基准目录，再程序 data 目录。
+pub fn to_relative_with_bases(target: &str, bases: &[String]) -> Option<String> {
+    bases.iter().find_map(|base| to_relative(target, base))
+}
+
+/// 编辑属性里一键「转为相对」：用当前候选基准目录判断能否相对化。
+#[tauri::command]
+pub fn to_relative_path(target: String, state: State<AppState>) -> Result<Option<String>, String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    Ok(to_relative_with_bases(&target, &candidate_bases(&db)))
 }
 
 /// 把绝对路径转为相对基准目录的存储值。
@@ -172,20 +458,32 @@ mod tests {
             resolve_stored_candidates("./soft\\QQ.exe", &bases("D:\\VStart\\")),
             "D:\\VStart\\soft\\QQ.exe"
         );
-        assert_eq!(resolve_stored_candidates("./", &bases("D:\\VStart")), "D:\\VStart");
+        assert_eq!(
+            resolve_stored_candidates("./", &bases("D:\\VStart")),
+            "D:\\VStart"
+        );
     }
 
     #[test]
     fn resolve_leaves_non_relative_untouched() {
         let b = bases("D:\\VStart");
-        assert_eq!(resolve_stored_candidates("C:\\Windows\\notepad.exe", &b), "C:\\Windows\\notepad.exe");
+        assert_eq!(
+            resolve_stored_candidates("C:\\Windows\\notepad.exe", &b),
+            "C:\\Windows\\notepad.exe"
+        );
         assert_eq!(resolve_stored_candidates("notepad.exe", &b), "notepad.exe");
-        assert_eq!(resolve_stored_candidates("https://example.com", &b), "https://example.com");
+        assert_eq!(
+            resolve_stored_candidates("https://example.com", &b),
+            "https://example.com"
+        );
     }
 
     #[test]
     fn resolve_without_base_keeps_relative_value() {
-        assert_eq!(resolve_stored_candidates("./soft/QQ.exe", &[]), "./soft/QQ.exe");
+        assert_eq!(
+            resolve_stored_candidates("./soft/QQ.exe", &[]),
+            "./soft/QQ.exe"
+        );
     }
 
     #[test]
@@ -229,6 +527,45 @@ mod tests {
     }
 
     #[test]
+    fn strip_quotes_handles_common_paste_shapes() {
+        // VStart / 资源管理器「复制路径」常见形态
+        assert_eq!(
+            strip_wrapping_quotes("\"D:\\soft\\a b\\x.exe\""),
+            "D:\\soft\\a b\\x.exe"
+        );
+        assert_eq!(strip_wrapping_quotes("  \"D:\\a.exe\"  "), "D:\\a.exe");
+        assert_eq!(strip_wrapping_quotes("\"\"D:\\a.exe\"\""), "D:\\a.exe");
+        assert_eq!(
+            strip_wrapping_quotes("“D:\\中文\\a.exe”"),
+            "D:\\中文\\a.exe"
+        );
+        // 残缺的单侧引号也去掉（Windows 文件名不允许引号）
+        assert_eq!(strip_wrapping_quotes("D:\\a.exe\""), "D:\\a.exe");
+        // 正常的相对值 / 带空格参数不要动
+        assert_eq!(strip_wrapping_quotes("./soft/QQ.exe"), "./soft/QQ.exe");
+        assert_eq!(
+            strip_wrapping_quotes("C:\\Program Files\\a.exe"),
+            "C:\\Program Files\\a.exe"
+        );
+        // 只有引号时不要返空串以外的奇怪结果
+        assert_eq!(strip_wrapping_quotes("\"\""), "");
+    }
+
+    #[test]
+    fn to_relative_with_bases_picks_first_matching_base() {
+        let bases = vec!["D:\\VStart".to_string(), "D:\\App\\data".to_string()];
+        assert_eq!(
+            to_relative_with_bases("D:\\App\\data\\tools\\x.exe", &bases),
+            Some("./tools/x.exe".to_string())
+        );
+        assert_eq!(
+            to_relative_with_bases("C:\\Windows\\notepad.exe", &bases),
+            None
+        );
+        assert_eq!(to_relative_with_bases("./tools/x.exe", &bases), None);
+    }
+
+    #[test]
     fn candidates_pick_first_existing_base() {
         use std::fs;
         let root = std::env::temp_dir().join(format!("gstart-paths-test-{}", std::process::id()));
@@ -264,5 +601,132 @@ mod tests {
         );
 
         fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn expand_env_vars_handles_known_and_unknown() {
+        let got = expand_env_vars("%SystemRoot%\\System32\\notepad.exe");
+        assert!(!got.contains('%'), "应展开 SystemRoot：{got}");
+        assert!(
+            got.to_lowercase().ends_with("\\system32\\notepad.exe"),
+            "{got}"
+        );
+        // 未知变量原样保留，别吞掉用户写的字面内容
+        assert_eq!(
+            expand_env_vars("%NO_SUCH_VAR_XX%\\a.exe"),
+            "%NO_SUCH_VAR_XX%\\a.exe"
+        );
+        assert_eq!(expand_env_vars("100%\\a"), "100%\\a");
+        assert_eq!(expand_env_vars("没有百分号"), "没有百分号");
+        assert_eq!(expand_env_vars("%"), "%");
+    }
+
+    #[test]
+    fn command_names_guess_extensions() {
+        let names = command_file_names("calc");
+        assert!(
+            names.iter().any(|n| n == "calc.exe"),
+            "应尝试 .exe：{names:?}"
+        );
+        assert!(
+            names.iter().any(|n| n == "calc.msc"),
+            "应尝试 .msc：{names:?}"
+        );
+        // 已带扩展名：只试它本身，不再猜
+        assert_eq!(
+            command_file_names("devmgmt.msc"),
+            vec!["devmgmt.msc".to_string()]
+        );
+    }
+
+    #[test]
+    fn find_in_dirs_walks_dirs_then_extensions() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("gstart-cmd-test-{}", std::process::id()));
+        let dir_a = root.join("a");
+        let dir_b = root.join("b");
+        fs::create_dir_all(&dir_a).unwrap();
+        fs::create_dir_all(&dir_b).unwrap();
+        let exe = dir_a.join("tool.exe");
+        let msc = dir_b.join("devmgmt.msc");
+        fs::write(&exe, b"x").unwrap();
+        fs::write(&msc, b"x").unwrap();
+
+        let dirs = vec![dir_a, dir_b];
+        // 无扩展名按 PATHEXT 猜到 .exe
+        assert_eq!(find_in_dirs("tool", &dirs).as_deref(), Some(exe.as_path()));
+        // 第二个目录里的 .msc 也能找到（目录顺序优先于扩展名顺序）
+        assert_eq!(
+            find_in_dirs("devmgmt", &dirs).as_deref(),
+            Some(msc.as_path())
+        );
+        assert_eq!(
+            find_in_dirs("devmgmt.msc", &dirs).as_deref(),
+            Some(msc.as_path())
+        );
+        assert!(find_in_dirs("nope", &dirs).is_none());
+
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn resolve_command_path_rejects_non_commands() {
+        // 网址 / 内置项 / 空值不参与
+        assert!(resolve_command_path("https://example.com").is_none());
+        assert!(resolve_command_path("#ShutDown").is_none());
+        assert!(resolve_command_path("!calc").is_none());
+        assert!(resolve_command_path(">cmd /c dir").is_none());
+        assert!(resolve_command_path("").is_none());
+        assert!(resolve_command_path("   ").is_none());
+        // 带分隔符的路径不做猜测：不存在就是 None，交回原流程报错
+        assert!(resolve_command_path("D:\\definitely-missing\\x.exe").is_none());
+        // 带引号的不存在路径同样不猜
+        assert!(resolve_command_path("\"D:\\definitely-missing\\y.exe\"").is_none());
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn resolve_command_path_finds_real_system_tools() {
+        let notepad = resolve_command_path("notepad.exe").expect("notepad.exe 应在 System32");
+        assert!(
+            notepad.to_lowercase().ends_with("\\system32\\notepad.exe"),
+            "{notepad}"
+        );
+        // 无扩展名：按 PATHEXT 补全
+        let msconfig = resolve_command_path("msconfig").expect("msconfig 应能补全扩展名");
+        assert!(
+            msconfig.to_lowercase().ends_with("msconfig.exe"),
+            "{msconfig}"
+        );
+        // 管理工具（.msc 在 System32）
+        let msc = resolve_command_path("devmgmt.msc").expect("devmgmt.msc 应在 System32");
+        assert!(msc.to_lowercase().ends_with("devmgmt.msc"), "{msc}");
+        // 环境变量形式也要能展开
+        let via_env =
+            resolve_command_path("%SystemRoot%\\System32\\calc.exe").expect("展开后应存在");
+        assert!(
+            via_env.to_lowercase().ends_with("\\system32\\calc.exe"),
+            "{via_env}"
+        );
+        // 不存在的命令名返回 None，不能瞎给一个路径
+        assert!(resolve_command_path("no_such_tool_zz.exe").is_none());
+    }
+
+    /// 手动排查用：把一条条裸命令丢进来，看能不能还原成真实文件。
+    /// `PROBE_COMMANDS="calc.exe,devmgmt.msc" cargo test probe_bare_commands -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn probe_bare_commands() {
+        let list = std::env::var("PROBE_COMMANDS").unwrap_or_else(|_| {
+            "calc.exe,notepad.exe,cmd.exe,mspaint.exe,taskmgr.exe,regedit.exe,control.exe,\
+             mstsc.exe,msinfo32.exe,rundll32.exe,explorer.exe,devmgmt.msc,diskmgmt.msc,msconfig"
+                .to_string()
+        });
+        for name in list.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            match resolve_command_path(name) {
+                Some(p) => println!("OK    {name} -> {p}"),
+                None => println!("MISS  {name}"),
+            }
+        }
     }
 }

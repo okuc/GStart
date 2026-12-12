@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { invoke } from "@tauri-apps/api/core";
 import { openDialog } from "../../lib/dialogBus";
 import { useConfigStore } from "../../stores/configStore";
 import { useShortcutStore, Shortcut } from "../../stores/shortcutStore";
@@ -83,15 +84,32 @@ export default function TitleBar() {
     return () => document.removeEventListener("mousedown", onDown);
   }, [showMenu]);
 
+  /**
+   * 关闭 = 收进托盘。
+   * 走后端命令而不是直接 `getCurrentWindow().hide()`：
+   * 后端会走 ShowWindow 并写日志，万一 Tauri 侧 API 被拒也能真的把窗口收起来
+   * （原来一旦 hide() 失败，窗口就完全不响应，用户只能去任务管理器结束进程）。
+   */
+  const handleClose = async () => {
+    try {
+      await invoke("hide_main_window");
+    } catch (err) {
+      console.error("后端隐藏窗口失败，退回前端 API:", err);
+      try {
+        await getCurrentWindow().hide();
+      } catch (e) {
+        console.error("隐藏窗口失败:", e);
+      }
+    }
+  };
+
   const handleMouseDown = async (e: React.MouseEvent) => {
     // Only drag on left mouse button, and not on buttons or menus or dialogs
     if (e.button !== 0) return;
     const target = e.target as HTMLElement;
+    // 任何弹层上都不该拖动窗口（之前手写枚举漏了插件/天气/导入等面板）
     if (target.closest(".titlebar-btn") || target.closest(".titlebar-menu")
-      || target.closest(".skin-selector-overlay") || target.closest(".hotkey-overlay")
-      || target.closest(".task-overlay") || target.closest(".about-overlay")
-      || target.closest(".edit-overlay") || target.closest(".settings-overlay")
-      || target.closest(".plugin-overlay")) return;
+      || target.closest('[class*="overlay"]')) return;
 
     try {
       await getCurrentWindow().startDragging();
@@ -171,7 +189,7 @@ export default function TitleBar() {
         <button
           className="titlebar-btn close"
           title="关闭"
-          onClick={() => getCurrentWindow().hide()}
+          onClick={handleClose}
         >
           <Icon name="x" size={13} />
         </button>

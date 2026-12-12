@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Shortcut } from "../../stores/shortcutStore";
+import { useConfigStore } from "../../stores/configStore";
 import IconPickerDialog from "./IconPickerDialog";
 import "./ShortcutEditDialog.scss";
 
@@ -9,6 +10,33 @@ interface Props {
   shortcut: Shortcut;
   onSave: (updates: Partial<Shortcut>) => void;
   onClose: () => void;
+}
+
+type StoredPathKind = "relative" | "absolute" | "url" | "command" | "empty";
+
+/** `./` 开头是相对路径；盘符/UNC 是绝对路径；URL 与裸命令不参与相对化。 */
+function classifyStoredPath(raw: string): StoredPathKind {
+  const value = raw.trim();
+  if (!value) return "empty";
+  if (value.startsWith("./")) return "relative";
+  if (value.includes("://")) return "url";
+  if (/^[a-zA-Z]:[\\/]/.test(value) || value.startsWith("\\\\")) return "absolute";
+  return "command";
+}
+
+function storedPathLabel(kind: StoredPathKind): string {
+  switch (kind) {
+    case "relative": return "相对路径";
+    case "absolute": return "绝对路径";
+    case "url": return "网址";
+    case "command": return "系统命令";
+    default: return "未填写";
+  }
+}
+
+/** 给图标提示用的一句话路径类型。 */
+export function describeStoredPath(raw: string): string {
+  return storedPathLabel(classifyStoredPath(raw));
 }
 
 export default function ShortcutEditDialog({ shortcut, onSave, onClose }: Props) {
@@ -27,6 +55,78 @@ export default function ShortcutEditDialog({ shortcut, onSave, onClose }: Props)
   const [loginPassword, setLoginPassword] = useState("");
   const [clearPassword, setClearPassword] = useState(false);
   const [showIconPicker, setShowIconPicker] = useState(false);
+  const [pathDetail, setPathDetail] = useState("");
+  const [canRelativize, setCanRelativize] = useState(false);
+
+  const baseDir = useConfigStore((state) => state.relativeBaseDir);
+  const trimmedTarget = target.trim();
+  const pathKind = classifyStoredPath(trimmedTarget);
+
+  useEffect(() => {
+    let alive = true;
+    setPathDetail("");
+    setCanRelativize(false);
+
+    if (!trimmedTarget) {
+      setPathDetail("填写目标后可查看它是相对路径还是绝对路径");
+    } else if (pathKind === "relative") {
+      setPathDetail("正在解析实际路径…");
+      invoke<string>("resolve_target_path", { target: trimmedTarget })
+        .then((real) => {
+          if (!alive) return;
+          setPathDetail(typeof real === "string" && real ? `实际路径：${real}` : "无法解析实际路径");
+        })
+        .catch(() => {
+          if (alive) setPathDetail("无法解析实际路径");
+        });
+    } else if (pathKind === "absolute") {
+      invoke<string | null>("to_relative_path", { target: trimmedTarget })
+        .then((rel) => {
+          if (!alive) return;
+          if (typeof rel === "string" && rel) {
+            setCanRelativize(true);
+            setPathDetail(`可存为：${rel}`);
+          } else {
+            setPathDetail("不在基准目录下，保持绝对路径");
+          }
+        })
+        .catch(() => {
+          if (alive) setPathDetail("暂无法判断能否转为相对路径");
+        });
+    } else {
+      setPathDetail("网址和系统命令不参与相对/绝对转换");
+    }
+
+    return () => {
+      alive = false;
+    };
+  }, [trimmedTarget, pathKind]);
+
+  const handleConvertToRelative = async () => {
+    try {
+      const rel = await invoke<string | null>("to_relative_path", { target: trimmedTarget });
+      if (typeof rel === "string" && rel) {
+        setTarget(rel);
+      } else {
+        setPathDetail("当前目标不在基准目录下，无法转为相对路径");
+      }
+    } catch {
+      setPathDetail("转换失败，请检查相对路径基准目录");
+    }
+  };
+
+  const handleConvertToAbsolute = async () => {
+    try {
+      const real = await invoke<string>("resolve_target_path", { target: trimmedTarget });
+      if (typeof real === "string" && real) {
+        setTarget(real);
+      } else {
+        setPathDetail("无法解析实际路径");
+      }
+    } catch {
+      setPathDetail("转换失败，请检查相对路径基准目录");
+    }
+  };
 
   const handleBrowseTarget = async () => {
     const selected = await open({
@@ -110,6 +210,25 @@ export default function ShortcutEditDialog({ shortcut, onSave, onClose }: Props)
             <div className="edit-row">
               <input type="text" value={target} onChange={(e) => setTarget(e.target.value)} />
               <button className="browse-btn" onClick={handleBrowseTarget}>浏览...</button>
+            </div>
+            <div className="path-info">
+              <span className={`path-badge path-${pathKind}`}>{storedPathLabel(pathKind)}</span>
+              <span className="path-detail">{pathDetail}</span>
+              {pathKind === "absolute" && (
+                <span className="path-base">
+                  {baseDir ? `基准目录：${baseDir}` : "尚未设置基准目录（设置 → 相对路径基准目录）"}
+                </span>
+              )}
+              <div className="path-actions">
+                {pathKind === "relative" && (
+                  <button className="browse-btn" onClick={handleConvertToAbsolute}>改为绝对路径</button>
+                )}
+                {pathKind === "absolute" && (
+                  <button className="browse-btn" onClick={handleConvertToRelative} disabled={!canRelativize}>
+                    转为相对路径
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 

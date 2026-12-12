@@ -96,17 +96,14 @@ pub fn get_window_state(app: tauri::AppHandle) -> Result<WindowRuntimeState, Str
 }
 
 #[tauri::command]
-pub fn dock_window(
-    app: tauri::AppHandle,
-    position: String,
-) -> Result<(), String> {
+pub fn dock_window(app: tauri::AppHandle, position: String) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("main") {
         // Get cursor position to determine which monitor to dock on
         use windows_sys::Win32::Foundation::POINT;
-        use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
         use windows_sys::Win32::Graphics::Gdi::{
-            MonitorFromPoint, GetMonitorInfoW, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+            GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
         };
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
         let (work_x, work_y, work_w, work_h) = unsafe {
             let mut point = POINT { x: 0, y: 0 };
@@ -116,7 +113,12 @@ pub fn dock_window(
             mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
             if GetMonitorInfoW(h_monitor, &mut mi) != 0 {
                 let work = mi.rcWork;
-                (work.left, work.top, (work.right - work.left) as u32, (work.bottom - work.top) as u32)
+                (
+                    work.left,
+                    work.top,
+                    (work.right - work.left) as u32,
+                    (work.bottom - work.top) as u32,
+                )
             } else {
                 // Fallback to Tauri's monitor API
                 let monitor = window.current_monitor().map_err(|e| e.to_string())?;
@@ -134,38 +136,27 @@ pub fn dock_window(
 
         let (x, y) = match position.as_str() {
             "left" => (work_x, work_y),
-            "right" => (
-                work_x + work_w as i32 - win_size.width as i32,
-                work_y,
-            ),
+            "right" => (work_x + work_w as i32 - win_size.width as i32, work_y),
             "top" => (work_x, work_y),
-            "bottom" => (
-                work_x,
-                work_y + work_h as i32 - win_size.height as i32,
-            ),
+            "bottom" => (work_x, work_y + work_h as i32 - win_size.height as i32),
             _ => return Err(format!("Invalid position: {}", position)),
         };
 
         window
-            .set_position(tauri::Position::Physical(
-                tauri::PhysicalPosition { x, y },
-            ))
+            .set_position(tauri::Position::Physical(tauri::PhysicalPosition { x, y }))
             .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
 
 #[tauri::command]
-pub fn set_window_opacity(
-    app: tauri::AppHandle,
-    opacity: f64,
-) -> Result<(), String> {
+pub fn set_window_opacity(app: tauri::AppHandle, opacity: f64) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("main") {
         #[cfg(target_os = "windows")]
         {
             use windows_sys::Win32::UI::WindowsAndMessaging::{
-                GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW,
-                GWL_EXSTYLE, LWA_ALPHA, WS_EX_LAYERED,
+                GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW, GWL_EXSTYLE,
+                LWA_ALPHA, WS_EX_LAYERED,
             };
 
             // Tauri 使用 windows crate 的 HWND 新类型，windows-sys API 需要裸指针。
@@ -196,12 +187,11 @@ pub fn set_window_opacity(
 }
 
 #[tauri::command]
-pub fn toggle_always_on_top(
-    app: tauri::AppHandle,
-    enabled: bool,
-) -> Result<(), String> {
+pub fn toggle_always_on_top(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("main") {
-        window.set_always_on_top(enabled).map_err(|e| e.to_string())?;
+        window
+            .set_always_on_top(enabled)
+            .map_err(|e| e.to_string())?;
     }
     Ok(())
 }

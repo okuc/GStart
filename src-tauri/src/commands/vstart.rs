@@ -45,7 +45,7 @@ fn char_index(c: u8) -> Option<u32> {
 }
 
 /// 把 GBK 字节流转成 Rust 字符串（走系统 936 代码页，无需额外 crate）。
-fn gbk_to_string(bytes: &[u8]) -> String {
+pub(crate) fn gbk_to_string(bytes: &[u8]) -> String {
     use windows_sys::Win32::Globalization::MultiByteToWideChar;
 
     const CP_GBK: u32 = 936;
@@ -157,7 +157,9 @@ struct RawSection {
 /// 直接当成脏字符带上会让后续所有字符错位一个，解出来就是乱码
 /// （最初就是这么把标题误判成二进制垃圾、进而丢掉整个层级信息的）。
 fn parse_section_title(line: &str) -> String {
-    decode_field(line.trim_start_matches('+')).trim().to_string()
+    decode_field(line.trim_start_matches('+'))
+        .trim()
+        .to_string()
 }
 
 fn parse_vst(path: &Path) -> Vec<RawSection> {
@@ -192,10 +194,11 @@ fn parse_vst(path: &Path) -> Vec<RawSection> {
         let field = |i: usize| parts.get(i).map(|s| s.trim()).unwrap_or("");
         let entry = RawEntry {
             name: decode_field(field(0)),
-            target: decode_field(field(1)),
+            // 音速启动导出的目标常带一对引号，原样入库会让 ShellExecute 当成文件名的一部分
+            target: crate::paths::strip_wrapping_quotes(&decode_field(field(1))),
             icon_hint: decode_field(field(2)),
             args: decode_field(field(3)),
-            work_dir: decode_field(field(4)),
+            work_dir: crate::paths::strip_wrapping_quotes(&decode_field(field(4))),
         };
         if entry.name.is_empty() && entry.target.is_empty() {
             continue;
@@ -277,14 +280,17 @@ fn resolve_target(raw: &str, ctx: &ResolveCtx) -> (String, Option<String>, Optio
     }
 
     // `#` / `!` / `>` 三种前缀都是 VStart 自己的内部项，不是可执行目标：
-    //   #MonitorOff、#ShutDown …… 系统动作
-    //   !EasyPanel、!万年历 …… 内置插件
-    //   >1+、>1- …… 音量调节
+    //   #MonitorOff、#ShutDown …… 系统动作（GStart 能等价实现，见 launcher::run_builtin）
+    //   >1+、>1- …… 音量调节（同上）
+    //   !EasyPanel、!万年历 …… 内置插件窗口，无法复刻
     if raw.starts_with('#') || raw.starts_with('!') || raw.starts_with('>') {
+        if crate::launcher::is_runnable_builtin(raw) {
+            return (raw.to_string(), None, None);
+        }
         return (
             raw.to_string(),
             None,
-            Some("音速启动内置项（系统动作/插件），暂不支持".into()),
+            Some("音速启动内置插件，GStart 无法复刻".into()),
         );
     }
 
@@ -332,7 +338,13 @@ fn classify(target: &str, icon_hint: &str) -> &'static str {
         return "url";
     }
     if target.starts_with('#') || target.starts_with('!') || target.starts_with('>') {
-        return "unsupported";
+        // 系统动作 / 音量调节能等价实现，收成 `command` 类型；
+        // 只有 `!插件` 这种真的做不了，才标 unsupported
+        return if crate::launcher::is_runnable_builtin(target) {
+            "command"
+        } else {
+            "unsupported"
+        };
     }
 
     let path = Path::new(target);
@@ -442,6 +454,8 @@ fn build_entry(raw: &RawEntry, ctx: &ResolveCtx) -> PreviewEntry {
     let kind = classify(&target, &raw.icon_hint);
     let exists = match kind {
         "url" => true, // 网址无法预检，一律视为可用
+        // 系统动作没有实体文件，但一定可用
+        "command" => true,
         "unsupported" => false,
         _ if is_system_program(&target) => true,
         _ => Path::new(&target).exists(),
@@ -449,7 +463,7 @@ fn build_entry(raw: &RawEntry, ctx: &ResolveCtx) -> PreviewEntry {
 
     let problem = problem.or_else(|| {
         if kind == "unsupported" {
-            Some("音速启动内置项，暂不支持".to_string())
+            Some("音速启动内置插件，GStart 无法复刻".to_string())
         } else if !exists {
             Some("目标不存在（可能是旧机器路径）".to_string())
         } else {
@@ -599,7 +613,9 @@ fn candidate_installs() -> Vec<PathBuf> {
     for drive in ["C:", "D:", "E:", "F:"] {
         push(PathBuf::from(format!("{drive}\\VStart")));
         push(PathBuf::from(format!("{drive}\\Program Files\\VStart")));
-        push(PathBuf::from(format!("{drive}\\Program Files (x86)\\VStart")));
+        push(PathBuf::from(format!(
+            "{drive}\\Program Files (x86)\\VStart"
+        )));
     }
     out
 }
@@ -619,8 +635,19 @@ pub fn detect_vstart() -> Result<Option<String>, String> {
 }
 
 /// 解析并预览，不写库。前端据此展示"哪些能用、哪些是失效路径"。
+///
+/// 解析整份 VStart 数据要读几百个条目、核对目标是否存在，属于可能卡上几秒的活，
+/// 放到后台线程，别占 UI 线程（否则解析期间窗口按钮会全部失灵）。
 #[tauri::command]
-pub fn preview_vstart(
+pub async fn preview_vstart(
+    install_dir: String,
+    vs_root: Option<String>,
+    vu_root: Option<String>,
+) -> Result<Preview, String> {
+    crate::commands::offload(move || preview_vstart_impl(install_dir, vs_root, vu_root)).await
+}
+
+fn preview_vstart_impl(
     install_dir: String,
     vs_root: Option<String>,
     vu_root: Option<String>,
@@ -674,6 +701,8 @@ pub struct ImportReport {
     pub groups_merged: usize,
     pub shortcuts_created: usize,
     pub icons_filled: usize,
+    /// 其中来自音速启动图标缓存的数量（目标已失效也补上了）
+    pub icons_from_cache: usize,
     pub skipped_missing: usize,
     pub skipped_unsupported: usize,
     pub messages: Vec<String>,
@@ -687,6 +716,8 @@ pub struct ImportPlan {
     pub groups_merged: usize,
     pub skipped_missing: usize,
     pub skipped_unsupported: usize,
+    /// 被跳过的内置插件名字：只报一个数量，用户不知道少了什么
+    pub skipped_unsupported_names: Vec<String>,
 }
 
 /// 库里已有数据的快照，用于去重与续编号（纯数据，便于构造测试）。
@@ -789,6 +820,7 @@ pub fn build_plan(
     let mut groups_merged = 0usize;
     let mut skipped_missing = 0usize;
     let mut skipped_unsupported = 0usize;
+    let mut skipped_unsupported_names: Vec<String> = Vec::new();
 
     let mut tab_types = existing.tab_types.clone();
     let mut group_ids = existing.group_ids.clone();
@@ -801,8 +833,7 @@ pub fn build_plan(
             .iter()
             .filter(|s| {
                 let Some(sel) = selected else { return true };
-                sel.contains(&section_key(&category.name, &s.name))
-                    || sel.contains(&category.name)
+                sel.contains(&section_key(&category.name, &s.name)) || sel.contains(&category.name)
             })
             .collect();
         if wanted.is_empty() {
@@ -849,7 +880,10 @@ pub fn build_plan(
                         created_at: stamp,
                     });
                     next_group_order += 1;
-                    group_ids.insert(format!("{tab_type}{SECTION_SEP}{}", section.name), id.clone());
+                    group_ids.insert(
+                        format!("{tab_type}{SECTION_SEP}{}", section.name),
+                        id.clone(),
+                    );
                     (id, true)
                 }
             };
@@ -862,6 +896,11 @@ pub fn build_plan(
             for (i, entry) in section.entries.iter().enumerate() {
                 if entry.kind == "unsupported" {
                     skipped_unsupported += 1;
+                    skipped_unsupported_names.push(if entry.name.trim().is_empty() {
+                        entry.target.clone()
+                    } else {
+                        entry.name.clone()
+                    });
                     continue;
                 }
                 if skip_missing && !entry.exists {
@@ -912,7 +951,49 @@ pub fn build_plan(
         groups_merged,
         skipped_missing,
         skipped_unsupported,
+        skipped_unsupported_names,
     }
+}
+
+/// 音速启动内置动作自带的图标文件（`<安装目录>\Icons\System\<名>.ico`）。
+///
+/// 这些动作没有可执行文件，实时提取必然失败；而音速启动自己带了一套图标
+/// （索引里写成 `#System\ShutDown` 这样的标记）。关屏与音量两条的图标名
+/// 和 target 不同名（`#MonitorOff` → `Monitor`、`>1+` → `MMSYS`），所以有一张小映射表。
+///
+/// 「我的电脑 / 我的文档 / 回收站 / 控制面板」走的是 `*Explorer.exe /n,::{GUID}`，
+/// 实时提取只会拿到 explorer 自己的图标，这里按参数里的 GUID 换成对应的那张。
+fn builtin_icon_file(install_dir: &Path, target: &str, args: &str) -> Option<PathBuf> {
+    let key = target.trim();
+    let name = if key.eq_ignore_ascii_case("#MonitorOff") {
+        "Monitor"
+    } else if key == ">1+" || key == ">1-" {
+        "MMSYS"
+    } else if let Some(rest) = key.strip_prefix('#') {
+        // #ShutDown / #ReBoot / #LogOut / #LockMe …… 图标名与标记同名
+        rest
+    } else if key.eq_ignore_ascii_case("Explorer.exe") || key.eq_ignore_ascii_case("rundll32.exe") {
+        let a = args.to_lowercase();
+        if a.contains("450d8fba-ad25-11d0-98a8-0800361b1103") {
+            "MyDocument"
+        } else if a.contains("645ff040-5081-101b-9f08-00aa002f954e") {
+            "Recycle"
+        } else if a.contains("control_rundll") {
+            "ControlPanel"
+        } else {
+            return None;
+        }
+    } else {
+        return None;
+    };
+    if name.is_empty() {
+        return None;
+    }
+    let path = install_dir
+        .join("Icons")
+        .join("System")
+        .join(format!("{name}.ico"));
+    path.is_file().then_some(path)
 }
 
 /// 给导入的条目补图标。
@@ -921,32 +1002,94 @@ pub fn build_plan(
 /// 所以这里补一遍本地图标提取（exe/lnk/文件夹/文件都支持）。
 /// 网址不在这里抓 favicon：那要走网络，几百条会把导入拖成"卡住"，
 /// 留给用户按需刷新。提取失败保持 None，界面用默认图标兜底。
-pub fn fill_icons(shortcuts: &mut [crate::models::shortcut::Shortcut]) -> usize {
-    let mut filled = 0usize;
+/// 补图标的结果。
+#[derive(Debug, Clone, Default)]
+pub struct IconFillResult {
+    /// 实时从目标文件提取到的
+    pub live: usize,
+    /// 从音速启动图标缓存补到的（目标已失效时仍然有效）
+    pub cached: usize,
+    /// 缓存不可用时的说明；为 None 表示缓存不存在（干净环境，无需提示）
+    pub cache_note: Option<String>,
+}
+
+/// 给导入的条目补图标：优先实时提取，失败再用音速启动的图标缓存兜底。
+///
+/// 音速启动自己有一份图标缓存库（`VIcon.VDB`），所以它的老条目即使目标程序被
+/// 移动或删除也照样显示图标。GStart 是实时提取，路径一失效就是空白——
+/// 这是「VStart 有图标、我们没有」的真正原因，这里用它的缓存把缺口补上。
+pub fn fill_icons(
+    shortcuts: &mut [crate::models::shortcut::Shortcut],
+    install_dir: &str,
+) -> IconFillResult {
+    let mut result = IconFillResult::default();
+    let cache = match crate::commands::vicon::VIconCache::load(install_dir) {
+        Ok(cache) => Some(cache),
+        Err(err) => {
+            // 「没有缓存文件」是干净环境的常态，不必打扰用户；
+            // 被占用（音速启动还开着）才是能修的问题，要说出来并给下一步
+            if err != crate::commands::vicon::LoadError::Missing {
+                result.cache_note = Some(match err {
+                    crate::commands::vicon::LoadError::Locked => format!(
+                        "{}；退出音速启动后重新导入一次，失效路径的图标就能补上",
+                        err.message()
+                    ),
+                    _ => err.message().to_string(),
+                });
+            }
+            None
+        }
+    };
+
     for s in shortcuts.iter_mut() {
         if s.shortcut_type == "url" || s.shortcut_type == "unsupported" {
             continue;
         }
+        // 系统动作 / 音量 / shell 特殊项：优先用音速启动自带的那套图标
+        let args = s.args.as_deref().unwrap_or("");
+        if let Some(ico) = builtin_icon_file(Path::new(install_dir), &s.target, args) {
+            if let Ok(data_url) = crate::commands::icons::extract_icon(&ico.to_string_lossy()) {
+                if data_url.starts_with("data:image/") {
+                    s.icon_cache = Some(data_url);
+                    result.live += 1;
+                    continue;
+                }
+            }
+        }
         if let Ok(data_url) = crate::commands::icons::extract_icon(&s.target) {
             if data_url.starts_with("data:image/") {
                 s.icon_cache = Some(data_url);
-                filled += 1;
+                result.live += 1;
+                continue;
             }
         }
+        if let Some(data_url) = cache.as_ref().and_then(|c| c.icon_for(&s.name)) {
+            s.icon_cache = Some(data_url);
+            result.cached += 1;
+        }
     }
-    filled
+    result
 }
 
 /// 把预览结果写进数据库。
+///
+/// 整份导入会解析几百条、逐个补图标再批量写库，同样必须离开 UI 线程。
 #[tauri::command]
-pub fn import_vstart(
+pub async fn import_vstart(
+    app: tauri::AppHandle,
+    options: ImportOptions,
+) -> Result<ImportReport, String> {
+    crate::commands::offload(move || import_vstart_blocking(app, options)).await
+}
+
+fn import_vstart_blocking(
     app: tauri::AppHandle,
     options: ImportOptions,
 ) -> Result<ImportReport, String> {
     use crate::models::group::Group;
     use tauri::Manager;
 
-    let preview = preview_vstart(
+    let preview = preview_vstart_impl(
         options.install_dir.clone(),
         options.vs_root.clone(),
         options.vu_root.clone(),
@@ -987,10 +1130,11 @@ pub fn import_vstart(
         }
     };
 
-    let selected = options
-        .groups
-        .as_ref()
-        .map(|v| v.iter().cloned().collect::<std::collections::HashSet<String>>());
+    let selected = options.groups.as_ref().map(|v| {
+        v.iter()
+            .cloned()
+            .collect::<std::collections::HashSet<String>>()
+    });
 
     let mut plan = build_plan(
         &preview,
@@ -1012,6 +1156,7 @@ pub fn import_vstart(
             groups_merged: plan.groups_merged,
             shortcuts_created: 0,
             icons_filled: 0,
+            icons_from_cache: 0,
             skipped_missing: plan.skipped_missing,
             skipped_unsupported: plan.skipped_unsupported,
             messages,
@@ -1019,7 +1164,8 @@ pub fn import_vstart(
     }
 
     // 图标必须在写库前补上：导入走的是后端批量插入，不会经过前端的 extract_icon
-    let icons_filled = fill_icons(&mut plan.shortcuts);
+    let fill = fill_icons(&mut plan.shortcuts, &options.install_dir);
+    let icons_filled = fill.live + fill.cached;
 
     // 相对化放在提取图标之后：fill_icons 要用绝对路径才能取到图标；
     // 转成 ./ 形式后再写库，启动时由 launch_shortcut 按基准目录还原。
@@ -1048,19 +1194,35 @@ pub fn import_vstart(
             db.set_config("relativeBaseDir", options.install_dir.trim())
                 .map_err(|e| format!("保存相对路径基准目录失败：{e}"))?;
         }
+        // 记下音速启动的安装位置：日后「缓存图标」时若目标已失效，
+        // 还能回到它的图标缓存库（VIcon.VDB）里找补。
+        db.set_config("vstartInstallDir", options.install_dir.trim())
+            .map_err(|e| format!("保存音速启动安装目录失败：{e}"))?;
     }
 
     if relativized > 0 {
         messages.push(format!("{relativized} 条目标已存为相对路径"));
     }
 
+    if fill.cached > 0 {
+        messages.push(format!(
+            "{} 个图标取自音速启动的图标缓存（目标已失效也能显示）",
+            fill.cached
+        ));
+    }
+    if let Some(note) = fill.cache_note {
+        messages.push(note);
+    }
+
     if plan.skipped_missing > 0 {
         messages.push(format!("{} 条目标不存在已跳过", plan.skipped_missing));
     }
     if plan.skipped_unsupported > 0 {
+        // 把名字列出来：只报数量，用户不知道到底少了哪几条
+        let names = plan.skipped_unsupported_names.join("、");
         messages.push(format!(
-            "{} 条为音速启动内置项（如关闭显示器），GStart 无对应功能已跳过",
-            plan.skipped_unsupported
+            "{} 条是音速启动自带插件（{}），GStart 无法复刻，已跳过",
+            plan.skipped_unsupported, names
         ));
     }
 
@@ -1070,6 +1232,7 @@ pub fn import_vstart(
         groups_merged: plan.groups_merged,
         shortcuts_created: plan.shortcuts.len(),
         icons_filled,
+        icons_from_cache: fill.cached,
         skipped_missing: plan.skipped_missing,
         skipped_unsupported: plan.skipped_unsupported,
         messages,
@@ -1156,7 +1319,10 @@ mod tests {
             vs_root: "C:".into(),
             vu_root: "C:\\Users\\me".into(),
         };
-        assert_eq!(resolve_plain("VS:\\Program Files\\a.exe", &ctx), "C:\\Program Files\\a.exe");
+        assert_eq!(
+            resolve_plain("VS:\\Program Files\\a.exe", &ctx),
+            "C:\\Program Files\\a.exe"
+        );
         assert_eq!(resolve_plain("VU:\\a.exe", &ctx), "C:\\Users\\me\\a.exe");
     }
 
@@ -1172,20 +1338,35 @@ mod tests {
             &ctx,
         );
         assert_eq!(target, "Explorer.exe");
-        assert_eq!(args.as_deref(), Some("/n,::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"));
+        assert_eq!(
+            args.as_deref(),
+            Some("/n,::{20D04FE0-3AEA-1069-A2D8-08002B30309D}")
+        );
         assert!(problem.is_none());
     }
 
     #[test]
-    fn builtin_hash_entries_are_marked_unsupported() {
+    fn runnable_builtin_actions_import_as_commands() {
         let ctx = ResolveCtx {
             install_dir: PathBuf::from("D:\\VStart"),
             vs_root: "C:".into(),
             vu_root: String::new(),
         };
-        let (_, _, problem) = resolve_target("#MonitorOff", &ctx);
-        assert!(problem.is_some());
-        assert_eq!(classify("#MonitorOff", ""), "unsupported");
+        // 系统动作：能等价实现，导入成 command 且不再标记为问题
+        for raw in [
+            "#MonitorOff",
+            "#ShutDown",
+            "#ReBoot",
+            "#LogOut",
+            "#LockMe",
+            ">1+",
+            ">1-",
+        ] {
+            let (target, _, problem) = resolve_target(raw, &ctx);
+            assert_eq!(target, raw, "{raw} 应原样保留");
+            assert!(problem.is_none(), "{raw} 不该再被判为不支持");
+            assert_eq!(classify(raw, ""), "command", "{raw} 类型应为 command");
+        }
     }
 
     #[test]
@@ -1195,17 +1376,21 @@ mod tests {
     }
 
     #[test]
-    fn internal_plugins_and_commands_are_unsupported() {
-        // 真实数据里的四种内部项，都不该被当成可启动目标
-        for raw in ["#MonitorOff", "#ShutDown", "!EasyPanel", "!万年历", ">1+", ">1-"] {
-            let ctx = ResolveCtx {
-                install_dir: PathBuf::from("D:\\VStart"),
-                vs_root: "C:".into(),
-                vu_root: String::new(),
-            };
+    fn internal_plugins_are_still_unsupported() {
+        // `!` 插件是音速启动自己的窗口，做不了，只能如实标不支持
+        let ctx = ResolveCtx {
+            install_dir: PathBuf::from("D:\\VStart"),
+            vs_root: "C:".into(),
+            vu_root: String::new(),
+        };
+        for raw in ["!EasyPanel", "!万年历"] {
             let (_, _, problem) = resolve_target(raw, &ctx);
             assert!(problem.is_some(), "{raw} 应标记为不支持");
-            assert_eq!(classify(raw, ""), "unsupported", "{raw} 类型应为 unsupported");
+            assert_eq!(
+                classify(raw, ""),
+                "unsupported",
+                "{raw} 类型应为 unsupported"
+            );
         }
     }
 
@@ -1256,7 +1441,10 @@ mod tests {
                             vec![
                                 entry("记事本", "C:\\Windows\\notepad.exe", "application", true),
                                 entry("回收站", "Explorer.exe", "application", true),
-                                entry("关闭显示器", "#MonitorOff", "unsupported", false),
+                                // 系统动作：能等价实现，导入成 command
+                                entry("关闭显示器", "#MonitorOff", "command", true),
+                                // 插件窗口：做不了，跳过但要把名字报出来
+                                entry("简易收集面板", "!EasyPanel", "unsupported", false),
                             ],
                         ),
                         section(
@@ -1264,8 +1452,8 @@ mod tests {
                             vec![entry("旧的失效项", "D:\\gone.exe", "application", false)],
                         ),
                     ],
-                    total: 4,
-                    usable: 2,
+                    total: 5,
+                    usable: 3,
                 },
                 PreviewGroup {
                     name: "网址".into(),
@@ -1289,15 +1477,81 @@ mod tests {
     }
 
     #[test]
-    fn plan_skips_internal_and_missing_when_asked() {
+    fn builtin_icon_file_maps_real_icon_names() {
+        use std::fs;
+        let dir = std::env::temp_dir().join(format!("gstart-vico-{}", std::process::id()));
+        let sys = dir.join("Icons").join("System");
+        fs::create_dir_all(&sys).unwrap();
+        for name in [
+            "ShutDown",
+            "Monitor",
+            "MMSYS",
+            "ReBoot",
+            "Recycle",
+            "ControlPanel",
+        ] {
+            fs::write(sys.join(format!("{name}.ico")), b"x").unwrap();
+        }
+        let ico = |t: &str, a: &str| {
+            builtin_icon_file(&dir, t, a)
+                .map(|p| p.file_name().unwrap().to_string_lossy().to_string())
+        };
+
+        // 与标记同名的直接取；不同名的走映射表
+        assert_eq!(ico("#ShutDown", ""), Some("ShutDown.ico".to_string()));
+        assert_eq!(ico("#MonitorOff", ""), Some("Monitor.ico".to_string()));
+        assert_eq!(ico(">1-", ""), Some("MMSYS.ico".to_string()));
+        // shell 特殊项：按参数里的 GUID 认
+        assert_eq!(
+            ico(
+                "Explorer.exe",
+                "/n,::{645FF040-5081-101B-9F08-00AA002F954E}"
+            ),
+            Some("Recycle.ico".to_string())
+        );
+        assert_eq!(
+            ico("rundll32.exe", "shell32.dll,Control_RunDLL"),
+            Some("ControlPanel.ico".to_string())
+        );
+        // 我的电脑没有专属图标，交给实时提取（explorer 自己的图标）
+        assert_eq!(
+            ico(
+                "Explorer.exe",
+                "/n,::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"
+            ),
+            None
+        );
+        // 图标名对不上或不是内置动作时不要瞎猜
+        assert_eq!(ico("#LockMe", ""), None);
+        assert_eq!(ico("!EasyPanel", ""), None);
+        assert_eq!(ico("C:\\a.exe", ""), None);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn plan_keeps_system_actions_but_skips_plugins() {
         let preview = sample_preview();
         let existing = ExistingState::default();
         let plan = build_plan(&preview, None, true, &existing, 1000);
 
-        // 4 条可用（2 程序 + 2 网址），内置项与失效项各跳过 1
-        assert_eq!(plan.shortcuts.len(), 4);
+        // 可用 5 条（2 程序 + 1 系统动作 + 2 网址），只剩插件与失效项各跳过 1
+        assert_eq!(plan.shortcuts.len(), 5);
         assert_eq!(plan.skipped_unsupported, 1);
         assert_eq!(plan.skipped_missing, 1);
+        // 跳过的插件名字要能被上层拼进提示
+        assert_eq!(
+            plan.skipped_unsupported_names,
+            vec!["简易收集面板".to_string()]
+        );
+        // 系统动作以 `command` 类型入库，点击时才由 launcher 执行
+        let command = plan
+            .shortcuts
+            .iter()
+            .find(|s| s.name == "关闭显示器")
+            .expect("系统动作应被导入");
+        assert_eq!(command.shortcut_type, "command");
+        assert_eq!(command.target, "#MonitorOff");
         // 一级分类 → 标签页（2 个），二级分组 → 分组（3 个）
         assert_eq!(plan.tabs.len(), 2);
         assert_eq!(plan.groups.len(), 3);
@@ -1338,7 +1592,7 @@ mod tests {
         let existing = ExistingState::default();
         let plan = build_plan(&preview, None, false, &existing, 1000);
 
-        assert_eq!(plan.shortcuts.len(), 5); // 内置项仍被跳过，失效项保留
+        assert_eq!(plan.shortcuts.len(), 6); // 插件仍被跳过，失效项按设置保留
         assert_eq!(plan.skipped_missing, 0);
         let missing = plan
             .shortcuts
@@ -1493,7 +1747,6 @@ mod tests {
         assert_eq!(sections[1].entries[0].name, "画图");
     }
 
-
     /// 真实数据的端到端：解析 → 造计划 → 写内存库，验证最终落库结果。
     #[test]
     #[ignore]
@@ -1514,10 +1767,12 @@ mod tests {
 
         let mut db = crate::db::Database::open_memory().expect("内存库");
         let t0 = std::time::Instant::now();
-        let icons = fill_icons(&mut plan.shortcuts);
+        let icons = fill_icons(&mut plan.shortcuts, &ctx.install_dir.to_string_lossy());
         println!(
-            "图标提取：{icons}/{} 条成功，用时 {:?}",
+            "图标提取：实时 {}/{} 条成功，缓存补 {} 条，用时 {:?}",
+            icons.live,
             plan.shortcuts.len(),
+            icons.cached,
             t0.elapsed()
         );
         db.insert_import_batch(&plan.tabs, &plan.groups, &plan.shortcuts)
@@ -1554,7 +1809,10 @@ mod tests {
             }
         }
 
-        let imported_tabs = tabs.iter().filter(|t| t.id.starts_with("tab-vstart-")).count();
+        let imported_tabs = tabs
+            .iter()
+            .filter(|t| t.id.starts_with("tab-vstart-"))
+            .count();
         assert_eq!(imported_tabs, plan.tabs.len());
         assert_eq!(groups.len(), plan.groups.len());
         assert_eq!(total_shortcuts, plan.shortcuts.len());
@@ -1625,14 +1883,22 @@ mod tests {
             .iter()
             .flat_map(|g| g.sections.iter())
             .flat_map(|s| s.entries.iter())
-            .any(|e| e.name.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)));
+            .any(|e| {
+                e.name
+                    .chars()
+                    .any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
+            });
         assert!(has_chinese, "应解析出中文名称");
         // 二级分组标题同样要解出中文
         let has_cn_section = preview
             .groups
             .iter()
             .flat_map(|g| g.sections.iter())
-            .any(|s| s.name.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)));
+            .any(|s| {
+                s.name
+                    .chars()
+                    .any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
+            });
         assert!(has_cn_section, "二级分组标题应解析出中文");
     }
 }

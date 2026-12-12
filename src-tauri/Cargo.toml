@@ -1,8 +1,13 @@
 [package]
 name = "gstart"
-version = "1.4.10"
+version = "1.4.20"
 edition = "2021"
-description = "VStart5 复刻版 - 桌面快速启动工具"
+description = "GStart - 桌面快速启动工具，可导入 VStart 5.x 数据"
+authors = ["GStart Contributors"]
+license = "MIT"
+repository = "https://github.com/okuc/GStart"
+readme = "../README.md"
+rust-version = "1.77"
 
 [lib]
 name = "gstart_lib"
@@ -24,7 +29,6 @@ rusqlite = { version = "0.31", features = ["bundled"] }
 tokio = { version = "1", features = ["full"] }
 uuid = { version = "1", features = ["v4"] }
 chrono = "0.4"
-open = "5"
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png"] }
 windows-sys = { version = "0.59", features = [
@@ -34,6 +38,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_LibraryLoader",
     "Win32_System_Threading",
     "Win32_System_Power",
+    "Win32_System_Shutdown",
     "Win32_System_Registry",
     "Win32_Security",
     "Win32_Security_Cryptography",

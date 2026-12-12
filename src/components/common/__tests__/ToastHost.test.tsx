@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, act, cleanup } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ToastHost from "../ToastHost";
-import { toast, __resetToastBus } from "../../../lib/toast";
+import { toast, updateToast, dismissToast, __resetToastBus } from "../../../lib/toast";
 
 describe("ToastHost", () => {
   beforeEach(() => {
@@ -77,5 +77,37 @@ describe("ToastHost", () => {
       vi.advanceTimersByTime(1200);
     });
     expect(screen.queryByText("错误提示")).not.toBeInTheDocument();
+  });
+
+  it("长任务进度：同一条就地更新，不会堆成多条", () => {
+    render(<ToastHost />);
+    let id = 0;
+    act(() => {
+      id = toast("正在重新提取全部软件图标…", "info", { sticky: true });
+    });
+    expect(screen.getByText("正在重新提取全部软件图标…")).toBeInTheDocument();
+
+    act(() => {
+      updateToast(id, "正在重新提取图标 12/284…");
+    });
+    expect(screen.getByText("正在重新提取图标 12/284…")).toBeInTheDocument();
+    expect(document.querySelectorAll(".toast-item")).toHaveLength(1);
+  });
+
+  it("粘性提示到时间不会自己消失，需要 dismissToast 收尾", () => {
+    render(<ToastHost />);
+    let id = 0;
+    act(() => {
+      id = toast("正在处理…", "info", { sticky: true });
+    });
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(screen.getByText("正在处理…")).toBeInTheDocument();
+
+    act(() => {
+      dismissToast(id);
+    });
+    expect(screen.queryByText("正在处理…")).not.toBeInTheDocument();
   });
 });

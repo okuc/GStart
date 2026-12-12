@@ -26,6 +26,8 @@
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
   cursor: pointer;
   word-break: break-all;
+  /* 启动失败会写成几行（原因 / 目标 / 工作目录），换行要保留 */
+  white-space: pre-line;
   animation: toast-in 0.18s ease-out;
 
   &:hover {

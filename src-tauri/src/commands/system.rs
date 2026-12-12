@@ -1,6 +1,6 @@
+use serde_json::json;
 use std::process::Command;
 use tauri::Manager;
-use serde_json::json;
 
 #[tauri::command]
 pub fn system_command(app: tauri::AppHandle, action: String) -> Result<(), String> {
@@ -62,13 +62,17 @@ pub fn system_command(app: tauri::AppHandle, action: String) -> Result<(), Strin
         "task_manager" => {
             #[cfg(target_os = "windows")]
             {
-                Command::new("taskmgr.exe").spawn().map_err(|e| e.to_string())?;
+                Command::new("taskmgr.exe")
+                    .spawn()
+                    .map_err(|e| e.to_string())?;
             }
         }
         "control_panel" => {
             #[cfg(target_os = "windows")]
             {
-                Command::new("control.exe").spawn().map_err(|e| e.to_string())?;
+                Command::new("control.exe")
+                    .spawn()
+                    .map_err(|e| e.to_string())?;
             }
         }
         "empty_recycle_bin" => {
@@ -120,7 +124,14 @@ $graphics.Dispose()
 $bitmap.Dispose()
 "#;
                 Command::new("powershell.exe")
-                    .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script])
+                    .args([
+                        "-NoProfile",
+                        "-NonInteractive",
+                        "-WindowStyle",
+                        "Hidden",
+                        "-Command",
+                        script,
+                    ])
                     .spawn()
                     .map_err(|e| e.to_string())?;
             }
@@ -303,8 +314,14 @@ pub fn get_autostart() -> Result<bool, String> {
     }
 }
 
+/// 导出全部数据。几百条快捷方式带着图标（每条几十 KB），序列化后可能好几 MB，
+/// 同步执行会把 UI 线程占住几秒，所以下沉到后台线程。
 #[tauri::command]
-pub fn export_data(app: tauri::AppHandle) -> Result<String, String> {
+pub async fn export_data(app: tauri::AppHandle) -> Result<String, String> {
+    crate::commands::offload(move || export_data_blocking(app)).await
+}
+
+fn export_data_blocking(app: tauri::AppHandle) -> Result<String, String> {
     let state = app.state::<crate::AppState>();
     let db = state.db.lock().map_err(|e| e.to_string())?;
 
@@ -332,8 +349,13 @@ pub fn export_data(app: tauri::AppHandle) -> Result<String, String> {
     serde_json::to_string_pretty(&data).map_err(|e| e.to_string())
 }
 
+/// 导入数据：解析大 JSON + 整库事务写入，同样放后台线程。
 #[tauri::command]
-pub fn import_data(app: tauri::AppHandle, json_text: String) -> Result<usize, String> {
+pub async fn import_data(app: tauri::AppHandle, json_text: String) -> Result<usize, String> {
+    crate::commands::offload(move || import_data_blocking(app, json_text)).await
+}
+
+fn import_data_blocking(app: tauri::AppHandle, json_text: String) -> Result<usize, String> {
     let state = app.state::<crate::AppState>();
     let db = state.db.lock().map_err(|e| e.to_string())?;
 
@@ -343,9 +365,9 @@ pub fn import_data(app: tauri::AppHandle, json_text: String) -> Result<usize, St
         return Err("Invalid backup file: root must be an object".to_string());
     }
     // import_all 内部使用事务：解析失败或任一条写入失败都会整体回滚。
-    db.import_all(&data).map_err(|e| format!("Import failed: {e}"))
+    db.import_all(&data)
+        .map_err(|e| format!("Import failed: {e}"))
 }
-
 
 // ========== 数据备份 ==========
 
@@ -463,7 +485,11 @@ pub fn list_backups() -> Result<Vec<BackupInfo>, String> {
                 .map(|d| d.as_secs() as i64)
                 .unwrap_or(0);
             BackupInfo {
-                name: path.file_name().unwrap_or_default().to_string_lossy().to_string(),
+                name: path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string(),
                 path: path.to_string_lossy().to_string(),
                 size: meta.map(|m| m.len()).unwrap_or(0),
                 modified,

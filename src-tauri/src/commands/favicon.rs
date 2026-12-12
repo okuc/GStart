@@ -41,7 +41,9 @@ fn attr_value(tag: &str, name: &str) -> Option<String> {
         let end = body.find(quote)?;
         Some(body[..end].to_string())
     } else {
-        let end = rest.find(|c: char| c.is_whitespace() || c == '>').unwrap_or(rest.len());
+        let end = rest
+            .find(|c: char| c.is_whitespace() || c == '>')
+            .unwrap_or(rest.len());
         Some(rest[..end].to_string())
     }
 }
@@ -104,17 +106,32 @@ fn fetch(url: &str) -> Result<FaviconResult, String> {
 
     // 1) 标准位置
     let ico_url = format!("{origin_str}/favicon.ico");
-    if let Ok((status, body)) = http_get(&parts.host, parts.port, "/favicon.ico", parts.secure, MAX_BYTES) {
+    if let Ok((status, body)) = http_get(
+        &parts.host,
+        parts.port,
+        "/favicon.ico",
+        parts.secure,
+        MAX_BYTES,
+    ) {
         if (200..300).contains(&status) {
             if let Some(mime) = sniff_image_mime(&body) {
-                return Ok(FaviconResult { data_url: to_data_url(&body, mime), source: ico_url });
+                return Ok(FaviconResult {
+                    data_url: to_data_url(&body, mime),
+                    source: ico_url,
+                });
             }
         }
     }
 
     // 2) 解析首页里的 icon 链接
-    let (status, html) = http_get(&parts.host, parts.port, &parts.path, parts.secure, MAX_BYTES)
-        .map_err(|e| format!("访问首页失败: {e}"))?;
+    let (status, html) = http_get(
+        &parts.host,
+        parts.port,
+        &parts.path,
+        parts.secure,
+        MAX_BYTES,
+    )
+    .map_err(|e| format!("访问首页失败: {e}"))?;
     if !(200..300).contains(&status) {
         return Err(format!("首页返回 {status}"));
     }
@@ -123,12 +140,21 @@ fn fetch(url: &str) -> Result<FaviconResult, String> {
 
     let icon_parts = parse_url(&href)?;
     let path = icon_parts.path.clone();
-    let (status, body) = http_get(&icon_parts.host, icon_parts.port, &path, icon_parts.secure, MAX_BYTES)?;
+    let (status, body) = http_get(
+        &icon_parts.host,
+        icon_parts.port,
+        &path,
+        icon_parts.secure,
+        MAX_BYTES,
+    )?;
     if !(200..300).contains(&status) {
         return Err(format!("图标返回 {status}"));
     }
     let mime = sniff_image_mime(&body).ok_or_else(|| "返回内容不是图片".to_string())?;
-    Ok(FaviconResult { data_url: to_data_url(&body, mime), source: href })
+    Ok(FaviconResult {
+        data_url: to_data_url(&body, mime),
+        source: href,
+    })
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -136,14 +162,18 @@ fn fetch(_url: &str) -> Result<FaviconResult, String> {
     Err("仅 Windows 支持抓取网站图标".to_string())
 }
 
+/// 抓取网站图标。要访问外网，慢站点可能等数秒，放后台线程避免卡住界面。
 #[tauri::command]
-pub fn fetch_favicon(url: String) -> Result<FaviconResult, String> {
-    let result = fetch(&url)?;
-    // 过大的图标（如 512px PNG）直接放弃，避免数据库膨胀
-    if result.data_url.len() > 400 * 1024 {
-        return Err("图标文件过大".to_string());
-    }
-    Ok(result)
+pub async fn fetch_favicon(url: String) -> Result<FaviconResult, String> {
+    crate::commands::offload(move || {
+        let result = fetch(&url)?;
+        // 过大的图标（如 512px PNG）直接放弃，避免数据库膨胀
+        if result.data_url.len() > 400 * 1024 {
+            return Err("图标文件过大".to_string());
+        }
+        Ok(result)
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -169,17 +199,26 @@ mod tests {
     #[test]
     fn resolves_relative_icon_hrefs() {
         let base = parse_url("https://a.com/x/y").unwrap();
-        assert_eq!(resolve_href("//cdn.com/i.png", &base), "https://cdn.com/i.png");
+        assert_eq!(
+            resolve_href("//cdn.com/i.png", &base),
+            "https://cdn.com/i.png"
+        );
         assert_eq!(resolve_href("/i.png", &base), "https://a.com/i.png");
         assert_eq!(resolve_href("i.png", &base), "https://a.com/i.png");
-        assert_eq!(resolve_href("http://b.com/i.ico", &base), "http://b.com/i.ico");
+        assert_eq!(
+            resolve_href("http://b.com/i.ico", &base),
+            "http://b.com/i.ico"
+        );
     }
 
     #[test]
     fn finds_icon_link_in_html() {
         let base = parse_url("https://a.com").unwrap();
         let html = r#"<html><head><link rel="shortcut icon" href="/static/fav.ico"><title>x</title></head></html>"#;
-        assert_eq!(find_icon_href(html, &base).unwrap(), "https://a.com/static/fav.ico");
+        assert_eq!(
+            find_icon_href(html, &base).unwrap(),
+            "https://a.com/static/fav.ico"
+        );
     }
 
     #[test]
@@ -202,8 +241,14 @@ mod tests {
     #[test]
     fn sniffs_common_image_formats() {
         assert_eq!(sniff_image_mime(&[0, 0, 1, 0, 9]), Some("image/x-icon"));
-        assert_eq!(sniff_image_mime(&[0x89, b'P', b'N', b'G']), Some("image/png"));
-        assert_eq!(sniff_image_mime(b"<svg xmlns=\"...\"></svg>"), Some("image/svg+xml"));
+        assert_eq!(
+            sniff_image_mime(&[0x89, b'P', b'N', b'G']),
+            Some("image/png")
+        );
+        assert_eq!(
+            sniff_image_mime(b"<svg xmlns=\"...\"></svg>"),
+            Some("image/svg+xml")
+        );
         assert_eq!(sniff_image_mime(b"<html>not found</html>"), None);
     }
 }

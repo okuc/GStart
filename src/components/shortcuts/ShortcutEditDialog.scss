@@ -113,6 +113,64 @@
   }
 }
 
+.path-info {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--hover, #f5f7fa);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-secondary, #666);
+
+  .path-badge {
+    display: inline-block;
+    padding: 0 6px;
+    margin-right: 6px;
+    border-radius: 9px;
+    background: var(--accent, #4a90d9);
+    color: #fff;
+    font-size: 10px;
+  }
+
+  .path-relative { background: #2f8f5b; }
+  .path-command, .path-empty { background: #8a8f98; }
+
+  .path-detail,
+  .path-base {
+    display: block;
+    word-break: break-all;
+  }
+
+  .path-base {
+    opacity: 0.8;
+  }
+
+  .path-actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 4px;
+
+    .browse-btn {
+      padding: 3px 8px;
+      border: 1px solid var(--border, #e0e0e0);
+      border-radius: 4px;
+      background: var(--bg, #fff);
+      color: var(--text, #333);
+      font-size: 11px;
+      cursor: pointer;
+
+      &:hover:not(:disabled) {
+        background: var(--hover, #e8f0fe);
+      }
+
+      &:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+    }
+  }
+}
+
 .edit-footer {
   padding: 12px 16px;
   border-top: 1px solid var(--border, #e0e0e0);

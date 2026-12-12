@@ -173,14 +173,24 @@ fn should_run_date_only(task: &ScheduledTask, _now: i64) -> bool {
 fn should_run_datetime(task: &ScheduledTask, now: i64) -> bool {
     let datetime_str = task.trigger_config.trim();
 
-    let target = if let Ok(dt) = chrono::NaiveDateTime::parse_from_str(datetime_str, "%Y-%m-%d %H:%M:%S") {
-        Local.from_local_datetime(&dt).single().map(|d| d.timestamp())
+    let target = if let Ok(dt) =
+        chrono::NaiveDateTime::parse_from_str(datetime_str, "%Y-%m-%d %H:%M:%S")
+    {
+        Local
+            .from_local_datetime(&dt)
+            .single()
+            .map(|d| d.timestamp())
     } else if let Ok(dt) = chrono::NaiveDateTime::parse_from_str(datetime_str, "%Y-%m-%d %H:%M") {
-        Local.from_local_datetime(&dt).single().map(|d| d.timestamp())
+        Local
+            .from_local_datetime(&dt)
+            .single()
+            .map(|d| d.timestamp())
     } else {
         None
     };
-    let Some(target) = target else { return false; };
+    let Some(target) = target else {
+        return false;
+    };
 
     if now >= target {
         if let Some(last_run) = task.last_run {
@@ -223,7 +233,11 @@ fn should_run_calendar(task: &ScheduledTask, kind: &str) -> bool {
         let (h, m) = s.trim().split_once(':')?;
         let h = h.parse::<u32>().ok()?;
         let m = m.parse::<u32>().ok()?;
-        if h < 24 && m < 60 { Some((h, m)) } else { None }
+        if h < 24 && m < 60 {
+            Some((h, m))
+        } else {
+            None
+        }
     };
     let Some((hour, minute)) = parse_hhmm(time_part) else {
         return false;
@@ -244,10 +258,16 @@ fn should_run_calendar(task: &ScheduledTask, kind: &str) -> bool {
 
     match kind {
         "daily" => true,
-        "weekly" => date_part.trim().parse::<u32>().ok()
+        "weekly" => date_part
+            .trim()
+            .parse::<u32>()
+            .ok()
             .map(|d| d == now.weekday().num_days_from_monday())
             .unwrap_or(false),
-        "monthly" => date_part.trim().parse::<u32>().ok()
+        "monthly" => date_part
+            .trim()
+            .parse::<u32>()
+            .ok()
             .map(|d| d == now.day())
             .unwrap_or(false),
         _ => false,
@@ -258,12 +278,12 @@ fn execute_task(task: &ScheduledTask) {
     match task.task_type.as_str() {
         "launch" => {
             if let Some(ref target) = task.target {
-                let _ = open::that(target);
+                let _ = crate::launcher::open_target(target);
             }
         }
         "url" => {
             if let Some(ref target) = task.target {
-                let _ = open::that(target);
+                let _ = crate::launcher::open_url(target);
             }
         }
         "reminder" => {
@@ -295,9 +315,7 @@ fn execute_task(task: &ScheduledTask) {
                             .spawn();
                     }
                     "logoff" => {
-                        let _ = std::process::Command::new("shutdown")
-                            .args(["/l"])
-                            .spawn();
+                        let _ = std::process::Command::new("shutdown").args(["/l"]).spawn();
                     }
                     _ => {}
                 }
@@ -346,9 +364,18 @@ mod tests {
 
     #[test]
     fn periodic_rejects_invalid_interval() {
-        assert!(!should_run_periodic(&task("periodic", "0", None), Local::now().timestamp()));
-        assert!(!should_run_periodic(&task("periodic", "abc", None), Local::now().timestamp()));
-        assert!(should_run_periodic(&task("periodic", "60", None), Local::now().timestamp()));
+        assert!(!should_run_periodic(
+            &task("periodic", "0", None),
+            Local::now().timestamp()
+        ));
+        assert!(!should_run_periodic(
+            &task("periodic", "abc", None),
+            Local::now().timestamp()
+        ));
+        assert!(should_run_periodic(
+            &task("periodic", "60", None),
+            Local::now().timestamp()
+        ));
     }
 
     #[test]
@@ -383,14 +410,29 @@ mod tests {
         let ymd = now.format("%Y-%m-%d").to_string();
         let md = now.format("%m-%d").to_string();
 
-        assert!(should_run_date_only(&task("date", &ymd, None), now.timestamp()));
-        assert!(should_run_date_only(&task("date", &md, None), now.timestamp()));
+        assert!(should_run_date_only(
+            &task("date", &ymd, None),
+            now.timestamp()
+        ));
+        assert!(should_run_date_only(
+            &task("date", &md, None),
+            now.timestamp()
+        ));
         // 当天已执行过
-        assert!(!should_run_date_only(&task("date", &ymd, Some(now.timestamp())), now.timestamp()));
+        assert!(!should_run_date_only(
+            &task("date", &ymd, Some(now.timestamp())),
+            now.timestamp()
+        ));
         // 日期不匹配
-        assert!(!should_run_date_only(&task("date", "1999-01-01", None), now.timestamp()));
+        assert!(!should_run_date_only(
+            &task("date", "1999-01-01", None),
+            now.timestamp()
+        ));
         // 空配置
-        assert!(!should_run_date_only(&task("date", "", None), now.timestamp()));
+        assert!(!should_run_date_only(
+            &task("date", "", None),
+            now.timestamp()
+        ));
     }
 
     #[test]
@@ -399,6 +441,9 @@ mod tests {
             probe_url(&task("network", "", None)),
             "http://www.msftconnecttest.com/connecttest.txt"
         );
-        assert_eq!(probe_url(&task("network", "http://a.com/x", None)), "http://a.com/x");
+        assert_eq!(
+            probe_url(&task("network", "http://a.com/x", None)),
+            "http://a.com/x"
+        );
     }
 }

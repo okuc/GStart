@@ -50,8 +50,16 @@ fn roots() -> Vec<ScanRoot> {
         "公共开始菜单",
         env_path("PROGRAMDATA").map(|p| p.join(r"Microsoft\Windows\Start Menu\Programs")),
     );
-    push("user-desktop", "用户桌面", env_path("USERPROFILE").map(|p| p.join("Desktop")));
-    push("public-desktop", "公共桌面", env_path("PUBLIC").map(|p| p.join("Desktop")));
+    push(
+        "user-desktop",
+        "用户桌面",
+        env_path("USERPROFILE").map(|p| p.join("Desktop")),
+    );
+    push(
+        "public-desktop",
+        "公共桌面",
+        env_path("PUBLIC").map(|p| p.join("Desktop")),
+    );
     list
 }
 
@@ -66,7 +74,10 @@ fn read_url_file(path: &Path) -> Option<String> {
     let text = String::from_utf8_lossy(&bytes);
     for line in text.lines() {
         let line = line.trim();
-        if let Some(rest) = line.strip_prefix("URL=").or_else(|| line.strip_prefix("url=")) {
+        if let Some(rest) = line
+            .strip_prefix("URL=")
+            .or_else(|| line.strip_prefix("url="))
+        {
             let url = rest.trim();
             if !url.is_empty() {
                 return Some(url.to_string());
@@ -79,9 +90,10 @@ fn read_url_file(path: &Path) -> Option<String> {
 fn classify(path: &Path) -> Option<(String, String)> {
     let ext = path.extension()?.to_string_lossy().to_lowercase();
     match ext.as_str() {
-        "lnk" | "exe" | "bat" | "cmd" | "msi" => {
-            Some(("application".to_string(), path.to_string_lossy().to_string()))
-        }
+        "lnk" | "exe" | "bat" | "cmd" | "msi" => Some((
+            "application".to_string(),
+            path.to_string_lossy().to_string(),
+        )),
         "url" => {
             let target = read_url_file(path).unwrap_or_else(|| path.to_string_lossy().to_string());
             Some(("url".to_string(), target))
@@ -104,7 +116,9 @@ fn walk(dir: &Path, source: &str, depth: usize, out: &mut Vec<ScannedShortcut>) 
             walk(&path, source, depth + 1, out);
             continue;
         }
-        let Some((kind, target)) = classify(&path) else { continue };
+        let Some((kind, target)) = classify(&path) else {
+            continue;
+        };
         let name = path
             .file_stem()
             .map(|s| s.to_string_lossy().to_string())
@@ -134,8 +148,13 @@ fn dedup_and_sort(mut items: Vec<ScannedShortcut>) -> Vec<ScannedShortcut> {
 }
 
 /// 扫描指定来源（roots 返回的 id，或直接传目录）。
+/// 开始菜单 / 桌面是递归遍历，机械硬盘或网络盘上可能走好几秒，放到后台线程。
 #[tauri::command]
-pub fn scan_shortcut_source(source: String) -> Result<Vec<ScannedShortcut>, String> {
+pub async fn scan_shortcut_source(source: String) -> Result<Vec<ScannedShortcut>, String> {
+    crate::commands::offload(move || scan_shortcut_source_blocking(source)).await
+}
+
+fn scan_shortcut_source_blocking(source: String) -> Result<Vec<ScannedShortcut>, String> {
     let root = roots()
         .into_iter()
         .find(|r| r.id == source)
@@ -145,9 +164,13 @@ pub fn scan_shortcut_source(source: String) -> Result<Vec<ScannedShortcut>, Stri
     Ok(dedup_and_sort(out))
 }
 
-/// 扫描用户自选文件夹。
+/// 扫描用户自选文件夹（可能很大，同样放后台线程）。
 #[tauri::command]
-pub fn scan_shortcut_folder(folder: String) -> Result<Vec<ScannedShortcut>, String> {
+pub async fn scan_shortcut_folder(folder: String) -> Result<Vec<ScannedShortcut>, String> {
+    crate::commands::offload(move || scan_shortcut_folder_blocking(folder)).await
+}
+
+fn scan_shortcut_folder_blocking(folder: String) -> Result<Vec<ScannedShortcut>, String> {
     let path = PathBuf::from(&folder);
     if !path.is_dir() {
         return Err(format!("目录不存在: {folder}"));
@@ -180,7 +203,7 @@ mod tests {
     #[ignore]
     fn scan_sources_smoke() {
         for root in roots() {
-            let items = scan_shortcut_source(root.id.clone()).unwrap_or_default();
+            let items = scan_shortcut_source_blocking(root.id.clone()).unwrap_or_default();
             eprintln!("{} -> {} 条 ({})", root.name, items.len(), root.path);
             for item in items.iter().take(3) {
                 eprintln!("  {} | {} | {}", item.name, item.kind, item.target);

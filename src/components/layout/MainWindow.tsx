@@ -84,6 +84,22 @@ export default function MainWindow() {
     setActualEdge(dockPosition);
   }, [dockPosition]);
 
+  /** 把内容瞬间挪回原位（不走滑入动画），窗口已显示或即将显示时用。 */
+  const snapContentIn = useCallback(() => {
+    if (hideTimerRef.current) {
+      clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+    const el = document.querySelector('.main-window') as HTMLElement | null;
+    if (el) el.style.transition = 'none';
+    setIsVisible(true);
+    if (el) {
+      // 强制回流，让这次定位立即生效后再恢复过渡
+      void el.offsetHeight;
+      el.style.transition = '';
+    }
+  }, []);
+
   const showWindow = useCallback(async () => {
     if (hideTimerRef.current) {
       clearTimeout(hideTimerRef.current);
@@ -100,9 +116,15 @@ export default function MainWindow() {
     await new Promise(r => setTimeout(r, 0));
     requestAnimationFrame(async () => {
       try {
-        await getCurrentWindow().show();
-        await getCurrentWindow().setFocus();
-      } catch {}
+        // 后端会走 ShowWindow + SetForegroundWindow；只调前端 show() 在
+        // alwaysOnTop + skipTaskbar 的窗口上偶尔只标记可见、不激活
+        await invoke("show_main_window");
+      } catch {
+        try {
+          await getCurrentWindow().show();
+          await getCurrentWindow().setFocus();
+        } catch {}
+      }
       // Restore transition for future hide animation
       if (el) {
         void el.offsetHeight;
@@ -135,9 +157,13 @@ export default function MainWindow() {
               }
             } else if (cursorInside) {
               cursorInside = false;
-              // 有弹窗/右键菜单时不自动隐藏
+              // 有弹窗/右键菜单/二级菜单时不自动隐藏。
+              // 之前这里手写枚举了 7 个类名，插件面板、天气/日历/收集面板/记事本、
+              // 导入、备份、图标选择等全都没算进去——开着面板把鼠标移到托盘，
+              // 窗口就自己滑走了，看起来像「点托盘没反应」。
+              // 改用通配匹配所有 *overlay：宁可少隐藏一次，也不要误隐藏正在用的面板。
               const hasOverlay = document.querySelector(
-                '.skin-selector-overlay, .hotkey-overlay, .task-overlay, .about-overlay, .edit-overlay, .settings-overlay, .lock-screen, .context-menu',
+                '[class*="overlay"], .lock-screen, .context-menu, .popup-submenu',
               );
               if (!hasOverlay && !hideTimerRef.current) {
                 // 只有窗口本身贴着屏幕边才自动隐藏，自由摆放的窗口保持常驻
@@ -152,7 +178,7 @@ export default function MainWindow() {
                     // 先跑 CSS 滑出动画，再隐藏原生窗口，避免白色 webview 背景透出
                     setIsVisible(false);
                     await new Promise((r) => setTimeout(r, 350));
-                    try { await getCurrentWindow().hide(); } catch {}
+                    try { await invoke("hide_main_window"); } catch {}
                     hideTimerRef.current = null;
                   }, hideDelay);
                 }
@@ -247,15 +273,18 @@ export default function MainWindow() {
     });
 
     // Also listen for explicit show-window event from tray menu
+    // 这里只复位前端状态，**绝不能**再调 showWindow()：
+    // 它内部会 invoke("show_main_window")，而后端 show() 又会 emit("show-window")，
+    // 两侧就凑成 60fps 的 show 回环（1.4.15 的事故：托盘菜单弹不出、X 关不掉）。
     const unlistenShow = listen("show-window", () => {
-      showWindow();
+      snapContentIn();
     });
 
     return () => {
       unlistenFocus.then((fn) => fn());
       unlistenShow.then((fn) => fn());
     };
-  }, [showWindow]);
+  }, [snapContentIn]);
 
   return (
     <div

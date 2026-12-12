@@ -1,6 +1,6 @@
-use tauri::State;
-use crate::AppState;
 use crate::models::tab::Tab;
+use crate::AppState;
+use tauri::State;
 
 #[tauri::command]
 pub fn get_tabs(state: State<'_, AppState>) -> Result<Vec<Tab>, String> {

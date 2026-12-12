@@ -2,9 +2,11 @@ mod commands;
 mod crypto;
 mod db;
 mod input_hook;
+mod launcher;
 mod models;
 mod paths;
 mod scheduler;
+mod window_ctl;
 
 use db::Database;
 use std::sync::{Arc, Mutex};
@@ -54,7 +56,11 @@ fn startup_fatal(what: &str, detail: &str) -> ! {
                 utype: u32,
             ) -> i32;
         }
-        let to_wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let to_wide = |s: &str| {
+            s.encode_utf16()
+                .chain(std::iter::once(0))
+                .collect::<Vec<u16>>()
+        };
         let text = to_wide(&format!("{msg}\n\n日志：{}", log.display()));
         let caption = to_wide("GStart 启动失败");
         unsafe {
@@ -174,9 +180,7 @@ pub fn run() {
             crate::commands::system::auto_backup_on_start(&db);
             let db = Arc::new(Mutex::new(db));
 
-            app.manage(AppState {
-                db: db.clone(),
-            });
+            app.manage(AppState { db: db.clone() });
 
             // 启动任务调度器
             let sched = scheduler::Scheduler::new(db);
@@ -225,49 +229,47 @@ pub fn run() {
                             button_state: MouseButtonState::Up,
                             ..
                         } => {
-                            // 左键点击显示/隐藏主窗口
+                            // 左键点击显示/隐藏主窗口。
+                            // 可见性用 Win32 原始状态判断：Tauri 的 is_visible() 是缓存，
+                            // 与我们直接 ShowWindow 的结果可能对不上，会导致 toggle 反向。
                             let app = tray.app_handle();
-                            if let Some(window) = app.get_webview_window("main") {
-                                if window.is_visible().unwrap_or(false) {
-                                    let _ = window.hide();
-                                } else {
-                                    let _ = window.show();
-                                    let _ = window.set_focus();
-                                    // 通知前端把滑出的内容复位，否则会看到空白窗口
-                                    let _ = window.emit("show-window", ());
-                                }
+                            let visible = window_ctl::is_visible(app);
+                            let result = if visible {
+                                window_ctl::hide(app)
+                            } else {
+                                window_ctl::show(app)
+                            };
+                            if let Err(e) = result {
+                                window_ctl::log("tray.toggle", &e);
                             }
                         }
                         _ => {}
                     }
                 })
-                .on_menu_event(|app, event| {
-                    match event.id.as_ref() {
-                        "show" => {
-                            if let Some(window) = app.get_webview_window("main") {
-                                let _ = window.show();
-                                let _ = window.set_focus();
-                                let _ = window.emit("show-window", ());
-                            }
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => {
+                        if let Err(e) = window_ctl::show(app) {
+                            window_ctl::log("tray.show", &e);
                         }
-                        "hide" => {
-                            if let Some(window) = app.get_webview_window("main") {
-                                let _ = window.hide();
-                            }
-                        }
-                        "settings" | "skin" | "hotkey" | "plugin" | "about" => {
-                            if let Some(window) = app.get_webview_window("main") {
-                                let _ = window.show();
-                                let _ = window.set_focus();
-                                let _ = window.emit("open-dialog", event.id.as_ref());
-                            }
-                        }
-                        "quit" => {
-                            input_hook::shutdown();
-                            app.exit(0);
-                        }
-                        _ => {}
                     }
+                    "hide" => {
+                        if let Err(e) = window_ctl::hide(app) {
+                            window_ctl::log("tray.hide", &e);
+                        }
+                    }
+                    "settings" | "skin" | "hotkey" | "plugin" | "about" => {
+                        if let Err(e) = window_ctl::show(app) {
+                            window_ctl::log("tray.dialog", &e);
+                        }
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.emit("open-dialog", event.id.as_ref());
+                        }
+                    }
+                    "quit" => {
+                        input_hook::shutdown();
+                        app.exit(0);
+                    }
+                    _ => {}
                 })
                 .build(app)?;
 
@@ -289,7 +291,9 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                let _ = window.hide();
+                if let Err(e) = window_ctl::hide(window.app_handle()) {
+                    window_ctl::log("close.requested", &e);
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -301,6 +305,7 @@ pub fn run() {
             commands::shortcuts::search_shortcuts,
             commands::shortcuts::get_all_shortcuts,
             commands::icons::extract_icon,
+            commands::icons::refresh_all_icons,
             commands::icons::count_file_icons,
             commands::icons::extract_file_icon,
             commands::favicon::fetch_favicon,
@@ -315,6 +320,7 @@ pub fn run() {
             commands::config::get_config,
             commands::config::set_config,
             paths::resolve_target_path,
+            paths::to_relative_path,
             commands::hotkeys::get_hotkeys,
             commands::hotkeys::create_hotkey,
             commands::hotkeys::update_hotkey,
@@ -332,6 +338,9 @@ pub fn run() {
             commands::system::system_command,
             commands::system::exit_app,
             commands::system::set_tray_visible,
+            window_ctl::show_main_window,
+            window_ctl::hide_main_window,
+            window_ctl::is_main_window_visible,
             commands::system::backup_now,
             commands::system::list_backups,
             commands::system::restore_backup,
@@ -367,11 +376,8 @@ mod tests {
     #[test]
     fn startup_error_log_keeps_what_and_detail() {
         let path = std::env::temp_dir().join("gstart-test-startup-log.txt");
-        let ok = write_startup_error_log(
-            &path,
-            "无法创建数据目录",
-            "Access is denied. (os error 5)",
-        );
+        let ok =
+            write_startup_error_log(&path, "无法创建数据目录", "Access is denied. (os error 5)");
         assert!(ok, "日志应写入成功");
 
         let text = std::fs::read_to_string(&path).expect("日志应可读");

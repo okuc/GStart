@@ -211,11 +211,24 @@
   cursor: pointer;
   user-select: none;
   transition: background 0.15s;
-  background: var(--bg-secondary, #f5f7fa);
+  /* 皮肤里的 groupHeader 是给「二级分组」专用的；早先误用了通用底色，
+     某些皮肤下会和主面板融为一体。再叠一层浅色遮罩，保证即使同色也能看出边界。 */
+  background:
+    linear-gradient(rgba(0, 0, 0, 0.035), rgba(0, 0, 0, 0.035)),
+    var(--group-header, var(--bg-secondary, #f5f7fa));
+  border-bottom: 1px solid var(--border-color, #e0e0e0);
+  box-shadow: inset 3px 0 0 var(--primary-color, #4a90d9);
 
   &:hover {
     background: var(--hover-bg, #e8f0fe);
   }
+}
+
+/* 当前展开的分组再压深一点，并保留左侧强调条 */
+.group-item.expanded > .group-header {
+  background:
+    linear-gradient(rgba(0, 0, 0, 0.055), rgba(0, 0, 0, 0.055)),
+    var(--group-header, var(--bg-secondary, #f5f7fa));
 }
 
 .group-arrow {
@@ -245,7 +258,10 @@
 
 .group-content {
   padding: 4px 6px 6px 24px;
-  background: var(--bg-primary, #ffffff);
+  /* 展开后的二级面板比主面板略深一点，白色/浅色皮肤下也能看出这是一块独立区域 */
+  background:
+    linear-gradient(rgba(0, 0, 0, 0.02), rgba(0, 0, 0, 0.02)),
+    var(--bg-primary, #ffffff);
 
   &.view-large {
     display: grid;
@@ -368,22 +384,22 @@
 }
 
 /* 子菜单：主菜单的兄弟节点，绝对定位相对 menu-wrapper。
-   主菜单固定 right:0、宽 144px，子菜单贴其左侧（right:148 = 144 + 4 间隙），
-   主菜单本身不位移。窗口默认 300px 宽时两列分别落在 [6,146] / [150,294]，都在视口内。
-   不进 portal、不读窗口尺寸，主菜单的 overflow 也裁不到它。 */
+   主菜单固定 right:0、宽 144px；子菜单 right 也取 144px，右边缘正好贴住主菜单左边缘，
+   两栏之间不留空隙，鼠标可以从「导入 / 导出」直接横着划进子菜单，不会穿过死区导致收起。
+   纵向 top 由 JS 按触发项对齐（并保证不超出视口），主菜单本身始终不动。 */
 .popup-submenu {
   position: absolute;
-  bottom: 100%;
-  right: 148px;
-  margin-bottom: 4px;
+  top: 0;
+  right: 144px;
   width: 140px;
-  max-height: calc(100vh - 80px);
+  max-height: calc(100vh - 16px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--bg-primary, #ffffff);
+  /* 二级菜单用次级底色，并加左侧强调条：与主菜单同色时也能一眼区分 */
+  background: var(--bg-secondary, #f5f7fa);
   border: 1px solid var(--border-color, #e0e0e0);
   border-radius: 4px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+  box-shadow: inset 3px 0 0 var(--primary-color, #4a90d9), 0 4px 14px rgba(0, 0, 0, 0.2);
   padding: 4px 0;
   z-index: 1001;
 }

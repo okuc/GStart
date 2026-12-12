@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useShortcutStore, Shortcut } from "../../stores/shortcutStore";
-import ShortcutEditDialog from "./ShortcutEditDialog";
+import ShortcutEditDialog, { describeStoredPath } from "./ShortcutEditDialog";
 import Icon, { type IconName } from "../common/Icon";
 import { toast, notifyError } from "../../lib/toast";
 import "./ShortcutItem.scss";
@@ -24,6 +24,8 @@ const typeIcons: Record<string, IconName> = {
   folder: "folder",
   url: "globe",
   file: "file",
+  // 音速启动导入的系统动作（关机/重启/锁屏/音量…）没有实体文件，用闪电占位
+  command: "zap",
 };
 
 export default function ShortcutItem({ shortcut, dropBefore, dropAfter, selected, onSelect, draggable = true }: Props) {
@@ -138,7 +140,7 @@ export default function ShortcutItem({ shortcut, dropBefore, dropAfter, selected
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
         draggable={draggable}
-        title={`${shortcut.name}\n${shortcut.target}`}
+        title={`${shortcut.name}\n目标（${describeStoredPath(shortcut.target)}）：${shortcut.target}`}
       >
         <div className="shortcut-icon">
           {shortcut.iconCache ? (

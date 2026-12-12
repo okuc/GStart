@@ -79,8 +79,13 @@ fn current_version() -> String {
 }
 
 /// 检查更新。`manifest_url` 为空时用默认地址。
+/// 网络请求可能等上十几秒（离线/防火墙），放后台线程，别让窗口在这段时间失去响应。
 #[tauri::command]
-pub fn check_update(manifest_url: Option<String>) -> Result<UpdateCheckResult, String> {
+pub async fn check_update(manifest_url: Option<String>) -> Result<UpdateCheckResult, String> {
+    crate::commands::offload(move || check_update_blocking(manifest_url)).await
+}
+
+fn check_update_blocking(manifest_url: Option<String>) -> Result<UpdateCheckResult, String> {
     let url = manifest_url
         .map(|u| u.trim().to_string())
         .filter(|u| !u.is_empty())

@@ -1,4 +1,4 @@
-# VStart5 复刻版 — 系统设计文档
+# GStart — 系统设计文档
 
 ## 1. 架构概览
 
@@ -45,7 +45,7 @@
 | 包管理 | pnpm | 快速、节省磁盘空间 |
 | 前端框架 | React 18 + TypeScript | 组件化开发，类型安全 |
 | 状态管理 | Zustand | 轻量级状态管理 |
-| UI组件 | 自定义组件 | 仿QQ风格，不依赖UI库 |
+| UI组件 | 自定义组件 | 窄边栏工具条风格，不依赖 UI 库 |
 | 样式 | SCSS + CSS Variables | 支持皮肤主题切换 |
 | 数据存储 | SQLite (via rusqlite) | 持久化存储配置和数据 |
 | 构建工具 | Vite | 快速开发和构建 |
@@ -129,6 +129,36 @@ impl WindowManager {
 2. 失去焦点后延迟隐藏（可配置延迟时间）
 3. 鼠标移至边缘触发区域时显示
 4. 隐藏时窗口移到屏幕外，不占用空间
+5. 任何弹层（`*overlay`、右键菜单、二级菜单、锁屏）存在时不自动隐藏——
+   白名单曾按类名逐条枚举，插件面板/天气/日历/收集面板/记事本/导入/备份都漏了，
+   届时鼠标一移出窗口窗口就滑走，用户会以为「点托盘没反应」
+
+#### 实际实现：`window_ctl` 与事件环路
+显示/隐藏统一走 `src-tauri/src/window_ctl.rs`（`ShowWindow` + `SetForegroundWindow`），
+而不是前端 `getCurrentWindow().show()`：后者在 `alwaysOnTop + skipTaskbar + decorations:false`
+的窗口上有时只标记可见、不激活，关闭失败时也不给任何反馈。
+
+**1.4.15 的环路事故（1.4.20 修复）**：`show()` 无条件 `emit("show-window")`，
+前端监听里又 `invoke("show_main_window")`，形成 `show → emit → showWindow → invoke show`
+闭环。日志实测 60fps（每分钟恰好 3600 条）、单项 20 万次，直接后果：
+
+| 症状 | 机制 |
+|---|---|
+| 托盘菜单弹不出来 | 菜单刚弹出就被循环里的 `SetForegroundWindow` 夺焦，立刻关闭 |
+| 点 X 关不掉 | `hide` 后 16ms 就被循环里的 `show` 拉回来 |
+| 整体像死机 | 主线程被 2 次 IPC + `ShowWindow` + 抢焦点 + 写日志占满 |
+
+现在三道闸：
+
+1. **只在状态变化时广播**：`was_visible` 用 Win32 `IsWindowVisible` 取（Tauri 的
+   `is_visible()` 是缓存，绕过它 `ShowWindow` 后会对不上），仅「隐藏→可见」时 emit；
+2. **已可见不再抢焦点**：托盘右键菜单正弹着时抢焦点等于把它顶掉；
+3. **回环刹车**：1 秒内 `show()` 超过 20 次判为异常，只保留 `ShowWindow`，
+   不抢焦点、不广播、不逐条写日志（进入静默时留一条 `show.throttled`）。
+
+前端同侧：`listen("show-window")` 只做「内容瞬间挪回原位」（`snapContentIn`），
+**不再回调** `showWindow()`；`__tests__/MainWindowShowLoop.test.tsx` 守住这条线。
+日志文件另有 2 MB 上限，超出即清空，避免回环把磁盘写满。
 
 ---
 
@@ -870,9 +900,38 @@ VStart50,2004-11-20,3,57
   网络请求会把几百条的导入拖成"卡住"，交给用户按需刷新。
 - 落库走 `Database::insert_import_batch` 单事务（标签页 + 分组 + 快捷方式）：中途失败整体回滚。
 
+#### 图标来源（三级回退）
+
+1. **实时提取**：目标存在 → `SHGetFileInfoW` 取 HICON（.lnk / 文件夹走系统关联图标）。
+2. **裸命令名还原**：目标只写了程序名（`calc.exe`、`devmgmt.msc`、`msconfig`）时，
+   按 Windows 的搜索顺序还原成真实文件再提取：`%SystemRoot%\System32` → `SysWOW64` →
+   Windows 目录 → 程序自身目录 → 当前目录 → `PATH`（无扩展名时按 `PATHEXT` 补全，
+   再补 `.msc`/`.cpl`）→ 注册表 `App Paths`（`chrome.exe` 这类只登记在注册表的）。
+   顺序可带 `%VAR%` 环境变量写法。**只影响取图标，启动仍交给 `ShellExecuteW`**，
+   查找失败时不做任何猜测，照旧报错。
+3. **音速启动缓存**：目标已失效（被移动/删除/换机器）时读 `VIcon.idx`（文本索引：
+   序号|名称|字节偏移）+ `VIcon.VDB`（原始像素，1024B=16×16、4096B=32×32，BGRA），
+   按条目名匹配后转 PNG 入库。音速启动运行时独占 `VIcon.VDB`，此时提示用户退出后再刷新。
+
+#### 内置项（`#` / `!` / `>` 前缀）
+
+音速启动的条目里有一批不是程序，而是它自己的标记，实测「常用功能」13 条中占 9 条：
+
+| 标记 | 含义 | 处理 |
+|------|------|------|
+| `#ShutDown` `#ReBoot` `#LogOut` `#LockMe` | 关机 / 重启 / 注销 / 锁屏 | 导入为 `command`，点击时 `ExitWindowsEx` / `LockWorkStation` |
+| `#MonitorOff` | 关闭显示器 | 广播 `WM_SYSCOMMAND / SC_MONITORPOWER(2)` |
+| `>1+` `>1-` | 音量增减 | `keybd_event` 发 `VK_VOLUME_UP/DOWN` |
+| `!EasyPanel` `!万年历` | 音速启动自带插件窗口 | 无法复刻：跳过，但把**名字**写进导入结果 |
+
+`command` 没有实体文件，图标取音速启动自带图标集 `<安装目录>\Icons\System\<名>.ico`
+（`#MonitorOff`→`Monitor.ico`、`>1+`→`MMSYS.ico`）；「我的文档 / 回收站 / 控制面板」
+走 `*Explorer.exe /n,::{GUID}`，按参数里的 GUID 换成 `MyDocument/Recycle/ControlPanel.ico`。
+
 #### 已知限制
 
-- VStart 的图标缓存在 `VIcon.VDB`，未解析；导入后由 GStart 自行提取（实测 134/145 成功，耗时 <0.5s）。
+- 音速启动缓存按**条目名**匹配，同名不同程序（如两个 `QQ.exe`）可能串图标；
+  实时提取可用时优先实时提取，不会覆盖成缓存图标。
 - `VS:`/`VU:` 的实际指向无法从数据推断（注册表只存安装路径），只能由用户确认。
 - 条目失效率高是数据年代造成的（本项目样本跨 2004–2021 年），与解析正确性无关：
   实测 363 条中 145 条目标仍存在，`/APP/` 类路径命中率 87%。

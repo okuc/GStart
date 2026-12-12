@@ -58,7 +58,8 @@ export default function AboutDialog({ onClose }: Props) {
           <div className="about-version">版本 {version}</div>
           <div className="about-desc">
             基于 Tauri 2 + React + TypeScript 构建<br />
-            致敬经典 VStart5 桌面快速启动工具
+            支持导入 VStart 5.x（音速启动）数据<br />
+            独立开源项目，与 VStart 官方无关联
           </div>
           <div className="about-features">
             <div className="feature-item"><Icon name="monitor" size={13} /> 快捷方式管理</div>

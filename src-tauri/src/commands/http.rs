@@ -88,7 +88,13 @@ pub fn get(
 /// 下载一个 http(s) 地址的完整内容（自动跟随重定向）
 pub fn download(url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
     let parts = parse_url(url)?;
-    let (status, body) = get(&parts.host, parts.port, &parts.path, parts.secure, max_bytes)?;
+    let (status, body) = get(
+        &parts.host,
+        parts.port,
+        &parts.path,
+        parts.secure,
+        max_bytes,
+    )?;
     if !(200..300).contains(&status) {
         return Err(format!("服务器返回 {status}"));
     }

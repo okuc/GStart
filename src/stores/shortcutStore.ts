@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
-import { notifyError } from "../lib/toast";
+import { notifyError, notifyLaunchError } from "../lib/toast";
 
 export interface Shortcut {
   id: string;
@@ -11,7 +11,8 @@ export interface Shortcut {
   args?: string;
   workDir?: string;
   runType: "normal" | "maximized" | "minimized" | "admin";
-  shortcutType: "application" | "folder" | "url" | "file";
+  /** command = 音速启动导入的系统动作（关机/重启/锁屏/音量…），target 存 `#ShutDown` 这类标记 */
+  shortcutType: "application" | "folder" | "url" | "file" | "command";
   groupId: string;
   sortOrder: number;
   useCount: number;
@@ -168,7 +169,8 @@ export const useShortcutStore = create<ShortcutState>((set, get) => ({
       }));
     } catch (err) {
       console.error("Failed to launch shortcut:", err);
-      notifyError(err, "启动失败");
+      // 后端已经给出「启动失败：具体原因 + 实际路径」，别再叠一层前缀
+      notifyLaunchError(err);
     }
   },
 

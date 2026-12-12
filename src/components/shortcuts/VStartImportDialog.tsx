@@ -50,6 +50,7 @@ interface ImportReport {
   groupsMerged: number;
   shortcutsCreated: number;
   iconsFilled: number;
+  iconsFromCache: number;
   skippedMissing: number;
   skippedUnsupported: number;
   messages: string[];
@@ -60,6 +61,8 @@ const KIND_ICONS: Record<string, string> = {
   folder: "📁",
   url: "🌐",
   file: "📄",
+  // 系统动作（关机/重启/锁屏/关屏/音量）：GStart 能等价执行
+  command: "⚡",
   unsupported: "⛔",
 };
 
@@ -236,6 +239,8 @@ export default function VStartImportDialog({ onClose }: Props) {
       if (report.tabsCreated) parts.push(`新建 ${report.tabsCreated} 个标签页`);
       if (report.groupsCreated) parts.push(`${report.groupsCreated} 个分组`);
       if (report.iconsFilled) parts.push(`${report.iconsFilled} 条已提取图标`);
+      if (report.iconsFromCache)
+        parts.push(`其中 ${report.iconsFromCache} 条取自音速启动图标缓存`);
       if (report.skippedMissing) parts.push(`跳过 ${report.skippedMissing} 条失效路径`);
       if (report.skippedUnsupported) parts.push(`跳过 ${report.skippedUnsupported} 条内置项`);
       toast(parts.join("，"), "success");

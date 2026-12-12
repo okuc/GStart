@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { invoke } from "@tauri-apps/api/core";
 import ShortcutEditDialog from "../ShortcutEditDialog";
 import { Shortcut } from "../../../stores/shortcutStore";
 
@@ -23,6 +24,8 @@ describe("ShortcutEditDialog 快速登录", () => {
   beforeEach(() => {
     onSave.mockClear();
     onClose.mockClear();
+    vi.mocked(invoke).mockReset();
+    vi.mocked(invoke).mockResolvedValue(null);
   });
 
   it("网址类型显示快速登录选项", () => {
@@ -75,5 +78,55 @@ describe("ShortcutEditDialog 快速登录", () => {
     fireEvent.click(screen.getByLabelText("清除已保存的密码"));
     fireEvent.click(screen.getByText("保存"));
     expect(onSave.mock.calls[0][0].loginPassword).toBe("");
+  });
+});
+
+describe("ShortcutEditDialog 路径类型", () => {
+  const onSave = vi.fn();
+  const onClose = vi.fn();
+
+  beforeEach(() => {
+    vi.mocked(invoke).mockReset();
+    vi.mocked(invoke).mockResolvedValue(null);
+  });
+
+  it("相对路径显示实际路径，并可改为绝对路径", async () => {
+    const rel = { ...urlShortcut, target: "./soft/x.exe", shortcutType: "application" } as Shortcut;
+    vi.mocked(invoke).mockImplementation(async (cmd) =>
+      cmd === "resolve_target_path" ? "D:\\VStart\\soft\\x.exe" : null
+    );
+
+    render(<ShortcutEditDialog shortcut={rel} onSave={onSave} onClose={onClose} />);
+    expect(screen.getByText("相对路径")).toBeInTheDocument();
+    expect(await screen.findByText(/实际路径：D:\\VStart\\soft\\x.exe/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("改为绝对路径"));
+    await waitFor(() => {
+      expect(screen.getByDisplayValue("D:\\VStart\\soft\\x.exe")).toBeInTheDocument();
+    });
+  });
+
+  it("绝对路径显示类型，并可转为相对路径", async () => {
+    const abs = { ...urlShortcut, target: "D:\\VStart\\soft\\x.exe", shortcutType: "application" } as Shortcut;
+    vi.mocked(invoke).mockImplementation(async (cmd) =>
+      cmd === "to_relative_path" ? "./soft/x.exe" : null
+    );
+
+    render(<ShortcutEditDialog shortcut={abs} onSave={onSave} onClose={onClose} />);
+    expect(screen.getByText("绝对路径")).toBeInTheDocument();
+    const convertBtn = await screen.findByText("转为相对路径");
+    await waitFor(() => expect(convertBtn).not.toBeDisabled());
+
+    fireEvent.click(convertBtn);
+    await waitFor(() => {
+      expect(screen.getByDisplayValue("./soft/x.exe")).toBeInTheDocument();
+    });
+  });
+
+  it("网址显示网址类型且不提供路径转换", () => {
+    render(<ShortcutEditDialog shortcut={urlShortcut} onSave={onSave} onClose={onClose} />);
+    expect(screen.getAllByText("网址").length).toBeGreaterThan(0);
+    expect(screen.queryByText("转为相对路径")).not.toBeInTheDocument();
+    expect(screen.queryByText("改为绝对路径")).not.toBeInTheDocument();
   });
 });

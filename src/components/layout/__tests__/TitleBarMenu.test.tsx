@@ -1,5 +1,8 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
+import { invoke } from "@tauri-apps/api/core";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(() => Promise.resolve()) }));
 
 vi.mock("../../../stores/configStore", () => ({
   useConfigStore: () => ({
@@ -44,5 +47,12 @@ describe("TitleBar 设置菜单", () => {
     // 点击标题（菜单外）触发 document 的 mousedown 关闭逻辑
     fireEvent.mouseDown(screen.getByText("极速启动"));
     expect(document.querySelector(".titlebar-menu")).toBeNull();
+  });
+
+  it("点关闭按钮走后端 hide_main_window（收进托盘）", () => {
+    render(<TitleBar />);
+    fireEvent.click(screen.getByTitle("关闭"));
+    // 前端 hide() 一旦被拒窗口就完全没反应，所以统一交给后端 ShowWindow
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("hide_main_window");
   });
 });

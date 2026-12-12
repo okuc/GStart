@@ -110,9 +110,7 @@ pub fn open_login_window(
         }
     }
 
-    let parsed = target
-        .parse()
-        .map_err(|e| format!("网址无法解析: {e}"))?;
+    let parsed = target.parse().map_err(|e| format!("网址无法解析: {e}"))?;
 
     WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(parsed))
         .title("极速登录")
@@ -144,11 +142,12 @@ pub fn launch_login_shortcut(
     };
 
     // 相对目标（./）按候选基准目录还原，和普通启动保持一致
+    shortcut.target = crate::paths::strip_wrapping_quotes(&shortcut.target);
     shortcut.target = crate::paths::resolve_stored_candidates(&shortcut.target, &bases);
 
     let mode = shortcut.login_mode.as_deref().unwrap_or("none");
     if mode == "none" {
-        open::that(normalize_url(&shortcut.target)).map_err(|e| e.to_string())?;
+        crate::launcher::open_url(&shortcut.target)?;
         return Ok(());
     }
 

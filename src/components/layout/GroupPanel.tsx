@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
@@ -17,7 +17,7 @@ import InputDialog from "../common/InputDialog";
 import Icon, { iconName } from "../common/Icon";
 import TabIconPicker from "../common/TabIconPicker";
 import { onOpenDialog } from "../../lib/dialogBus";
-import { notifyError, toast } from "../../lib/toast";
+import { notifyError, toast, updateToast, dismissToast } from "../../lib/toast";
 import SkinSelector from "../settings/SkinSelector";
 import HotkeySettings from "../settings/HotkeySettings";
 import TaskManager from "../settings/TaskManager";
@@ -80,9 +80,55 @@ export default function GroupPanel() {
     setOpenSub(null);
   };
 
-  /** 子菜单用 CSS 相对定位贴在按钮容器左侧，主菜单始终固定不动，不需要读窗口尺寸 */
-  const toggleSubmenu = (which: "io" | "sys") => {
-    setOpenSub(openSub === which ? null : which);
+  /** 子菜单贴着主菜单左边缘、并与触发项顶对齐：中间没有空隙，鼠标可以直接横着划过去；
+      高度按视口收敛，超出时自身滚动。 */
+  const subAnchorRef = useRef<HTMLElement | null>(null);
+  const submenuRef = useRef<HTMLDivElement>(null);
+  const [subPos, setSubPos] = useState<{ top: number; maxHeight: number } | null>(null);
+
+  /** 打开子菜单并记下触发项，供定位时对齐（悬停与点击都走这里） */
+  const openSubmenu = (which: "io" | "sys", el: HTMLElement | null) => {
+    subAnchorRef.current = el;
+    setOpenSub(which);
+  };
+
+  /** 主菜单里移到没有子菜单的项（含分隔线）就收起子菜单，避免残留挡住视线 */
+  const handleMenuHover = (e: React.MouseEvent) => {
+    const target = e.target as HTMLElement;
+    if (!target.closest(".has-submenu")) setOpenSub(null);
+  };
+
+  useLayoutEffect(() => {
+    if (!showMenu || !openSub) {
+      setSubPos(null);
+      return;
+    }
+    const wrap = menuRef.current;
+    const anchor = subAnchorRef.current;
+    if (!wrap || !anchor) return;
+    const top = Math.round(anchor.getBoundingClientRect().top - wrap.getBoundingClientRect().top);
+    const maxHeight = Math.max(140, window.innerHeight - 16);
+    setSubPos((prev) => (prev && prev.top === top && prev.maxHeight === maxHeight ? prev : { top, maxHeight }));
+  }, [showMenu, openSub]);
+
+  // 子菜单实际高度出来后，若底部超出视口就整体上移；比视口还高时交给自身滚动。
+  useLayoutEffect(() => {
+    const el = submenuRef.current;
+    const wrap = menuRef.current;
+    if (!el || !wrap || !subPos) return;
+    const wrapTop = wrap.getBoundingClientRect().top;
+    const maxBottom = window.innerHeight - 8;
+    let top = subPos.top;
+    const height = Math.min(el.offsetHeight, window.innerHeight - 16);
+    if (wrapTop + top + height > maxBottom) top -= wrapTop + top + height - maxBottom;
+    if (wrapTop + top < 8) top = 8 - wrapTop;
+    setSubPos((prev) => (prev && prev.top === top ? prev : { top, maxHeight: prev?.maxHeight ?? subPos.maxHeight }));
+  }, [subPos]);
+
+  /** 点击整行/箭头只是确认打开：悬停已经展开时再点一下不应该把它收掉 */
+  const toggleSubmenu = (which: "io" | "sys", el?: HTMLElement | null) => {
+    if (openSub === which) return;
+    openSubmenu(which, el ?? null);
   };
 
   const systemTools = [
@@ -437,6 +483,42 @@ export default function GroupPanel() {
     closeMenu();
   };
 
+  /** 重新提取所有本地快捷方式的图标；网址/内置命令由后端跳过。 */
+  const handleRefreshIcons = async () => {
+    closeMenu();
+    // 粘性进度条：后端已经把活挪到后台线程，这里只负责把「正在处理 N/总数」刷在同一条上。
+    const progressId = toast("正在重新提取全部软件图标…", "info", { sticky: true });
+    let unlisten: (() => void) | null = null;
+    try {
+      unlisten = await listen<{ done: number; total: number }>("refresh-icons-progress", ({ payload }) => {
+        updateToast(progressId, `正在重新提取图标 ${payload.done}/${payload.total}…`, "info");
+      });
+      const report = await invoke<{
+        total: number;
+        updated: number;
+        failed: number;
+        skipped: number;
+        fromCache: number;
+        cacheNote: string | null;
+      }>("refresh_all_icons");
+      if (activeGroupId) await loadShortcuts(activeGroupId);
+      dismissToast(progressId);
+      const parts = [`已更新 ${report.updated} 个图标`];
+      if (report.fromCache > 0)
+        parts.push(`其中 ${report.fromCache} 个取自音速启动图标缓存`);
+      if (report.failed > 0) parts.push(`${report.failed} 个未提取到`);
+      if (report.skipped > 0) parts.push(`${report.skipped} 个网址/命令跳过`);
+      // 缓存读不到（比如音速启动还开着）时后端会给出原因与下一步，这里接在同一句后面
+      if (report.cacheNote) parts.push(report.cacheNote);
+      toast(parts.join("，"), report.updated > 0 ? "success" : "info");
+    } catch (err) {
+      dismissToast(progressId);
+      notifyError(err, "重新提取图标失败");
+    } finally {
+      unlisten?.();
+    }
+  };
+
   const handleSystemCommand = async (action: string) => {
     // 清空回收站：后端放后台线程执行并即时返回，这里先给即时反馈，
     // 真正的成功/失败由下面的 system-command-result 事件通知。
@@ -688,24 +770,31 @@ export default function GroupPanel() {
           >
             <button className="tool-btn menu-btn" title="菜单" onClick={() => { if (showMenu) closeMenu(); else setShowMenu(true); }}><Icon name="menu" size={17} /></button>
             {showMenu && (
-              <div className="popup-menu">
+              <div className="popup-menu" onMouseOver={handleMenuHover}>
                 <div className="menu-item" onClick={() => { setShowSkin(true); closeMenu(); }}><Icon name="palette" size={14} /> 皮肤管理</div>
                 <div className="menu-item" onClick={() => { setShowHotkey(true); closeMenu(); }}><Icon name="keyboard" size={14} /> 热键设置</div>
                 <div className="menu-item" onClick={() => { setShowTask(true); closeMenu(); }}><Icon name="clock" size={14} /> 计划任务</div>
                 <div className="menu-item" onClick={() => { setShowPlugin(true); closeMenu(); }}><Icon name="package" size={14} /> 插件管理</div>
+                <div
+                  className="menu-item"
+                  onClick={handleRefreshIcons}
+                  title="重新提取全部本地软件图标（网址与系统命令跳过）"
+                >
+                  <Icon name="imageIcon" size={14} /> 缓存图标
+                </div>
                 <div className="menu-divider" />
                 <div
                   className={`menu-item has-submenu ${openSub === "io" ? "sub-open" : ""}`}
-                  onMouseEnter={() => setOpenSub("io")}
-                  onClick={() => toggleSubmenu("io")}
+                  onMouseEnter={(e) => openSubmenu("io", e.currentTarget)}
+                  onClick={(e) => toggleSubmenu("io", e.currentTarget)}
                 >
                   <Icon name="swap" size={14} /> 导入 / 导出
                   <Icon name={openSub === "io" ? "chevronDown" : "chevronRight"} size={12} className="submenu-arrow" />
                 </div>
                 <div
                   className={`menu-item has-submenu ${openSub === "sys" ? "sub-open" : ""}`}
-                  onMouseEnter={() => setOpenSub("sys")}
-                  onClick={() => toggleSubmenu("sys")}
+                  onMouseEnter={(e) => openSubmenu("sys", e.currentTarget)}
+                  onClick={(e) => toggleSubmenu("sys", e.currentTarget)}
                 >
                   <Icon name="sliders" size={14} /> 系统工具
                   <Icon name={openSub === "sys" ? "chevronDown" : "chevronRight"} size={12} className="submenu-arrow" />
@@ -720,7 +809,11 @@ export default function GroupPanel() {
 
             {/* 二级菜单：主菜单的兄弟节点，CSS 定位贴在主菜单左侧，主菜单不动，不受滚动容器裁切 */}
             {showMenu && openSub && (
-              <div className="popup-submenu">
+              <div
+                className="popup-submenu"
+                ref={submenuRef}
+                style={subPos ? { top: subPos.top, maxHeight: subPos.maxHeight } : undefined}
+              >
                 {openSub === "io" ? (
                   <>
                     <div className="menu-item submenu-item" onClick={() => { setShowVStartImport(true); closeMenu(); }}>从音速启动导入</div>

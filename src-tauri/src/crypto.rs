@@ -7,9 +7,7 @@
 #[cfg(target_os = "windows")]
 pub fn protect(plain: &str) -> Result<String, String> {
     use base64::Engine;
-    use windows_sys::Win32::Security::Cryptography::{
-        CryptProtectData, CRYPT_INTEGER_BLOB,
-    };
+    use windows_sys::Win32::Security::Cryptography::{CryptProtectData, CRYPT_INTEGER_BLOB};
 
     let mut data = plain.as_bytes().to_vec();
     let mut input = CRYPT_INTEGER_BLOB {
@@ -35,7 +33,8 @@ pub fn protect(plain: &str) -> Result<String, String> {
     if ok == 0 {
         return Err("加密失败（DPAPI）".to_string());
     }
-    let bytes = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec();
+    let bytes =
+        unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec();
     unsafe { windows_sys::Win32::Foundation::LocalFree(output.pbData as *mut core::ffi::c_void) };
 
     Ok(format!(
@@ -47,9 +46,7 @@ pub fn protect(plain: &str) -> Result<String, String> {
 #[cfg(target_os = "windows")]
 pub fn unprotect(stored: &str) -> Result<String, String> {
     use base64::Engine;
-    use windows_sys::Win32::Security::Cryptography::{
-        CryptUnprotectData, CRYPT_INTEGER_BLOB,
-    };
+    use windows_sys::Win32::Security::Cryptography::{CryptUnprotectData, CRYPT_INTEGER_BLOB};
 
     let Some(encoded) = stored.strip_prefix("dpapi:") else {
         // 兼容手工写入的明文（老数据/用户手动改）
@@ -82,7 +79,8 @@ pub fn unprotect(stored: &str) -> Result<String, String> {
     if ok == 0 {
         return Err("密码解密失败（可能不是本机保存的密码）".to_string());
     }
-    let bytes = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec();
+    let bytes =
+        unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec();
     unsafe { windows_sys::Win32::Foundation::LocalFree(output.pbData as *mut core::ffi::c_void) };
 
     String::from_utf8(bytes).map_err(|_| "密码内容不是合法文本".to_string())

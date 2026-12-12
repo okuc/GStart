@@ -18,23 +18,14 @@ export default function ToastHost() {
   useEffect(() => {
     const timers = new Map<number, ReturnType<typeof setTimeout>>();
 
-    const unsubscribe = onToast((message) => {
-      setItems((prev) => {
-        const next = [...prev, message];
-        // 超量时把最早的挤出去，并清掉它的定时器
-        while (next.length > MAX_VISIBLE) {
-          const dropped = next.shift();
-          if (dropped) {
-            const t = timers.get(dropped.id);
-            if (t) {
-              clearTimeout(t);
-              timers.delete(dropped.id);
-            }
-          }
-        }
-        return next;
-      });
-
+    /** 重排同一条提示的自动消失计时；粘性提示不排。 */
+    const arm = (message: ToastMessage) => {
+      const existing = timers.get(message.id);
+      if (existing) {
+        clearTimeout(existing);
+        timers.delete(message.id);
+      }
+      if (message.sticky || message.dismissed) return;
       timers.set(
         message.id,
         setTimeout(() => {
@@ -42,6 +33,23 @@ export default function ToastHost() {
           timers.delete(message.id);
         }, DURATION[message.kind]),
       );
+    };
+
+    const unsubscribe = onToast((message) => {
+      setItems((prev) => {
+        if (message.dismissed) {
+          return prev.filter((i) => i.id !== message.id);
+        }
+        // 同 id 视为「更新这条」，不新增
+        const index = prev.findIndex((i) => i.id === message.id);
+        if (index >= 0) {
+          const next = prev.slice();
+          next[index] = { ...next[index], ...message };
+          return next;
+        }
+        return [...prev, message].slice(-MAX_VISIBLE);
+      });
+      arm(message);
     });
 
     return () => {

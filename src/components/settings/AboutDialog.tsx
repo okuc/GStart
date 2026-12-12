@@ -14,6 +14,7 @@ interface UpdateCheckResult {
   notes?: string;
   url?: string;
   mandatory: boolean;
+  source?: string;
 }
 
 export default function AboutDialog({ onClose }: Props) {
@@ -81,6 +82,7 @@ export default function AboutDialog({ onClose }: Props) {
               result.hasUpdate ? (
                 <div className="update-msg ok">
                   发现新版本 {result.latestVersion}
+                  {result.source && <span className="update-source">（{result.source}）</span>}
                   {result.notes && <div className="update-notes">{result.notes}</div>}
                   {result.url && (
                     <div className="update-notes">
@@ -89,7 +91,10 @@ export default function AboutDialog({ onClose }: Props) {
                   )}
                 </div>
               ) : (
-                <div className="update-msg ok">已是最新版本（{result.latestVersion}）</div>
+                <div className="update-msg ok">
+                  已是最新版本（{result.latestVersion}）
+                  {result.source && <span className="update-source"> 来源：{result.source}</span>}
+                </div>
               )
             )}
           </div>

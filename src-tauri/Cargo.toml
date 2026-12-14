@@ -1,6 +1,6 @@
 [package]
 name = "gstart"
-version = "1.4.20"
+version = "1.4.21"
 edition = "2021"
 description = "GStart - 桌面快速启动工具，可导入 VStart 5.x 数据"
 authors = ["GStart Contributors"]

@@ -115,6 +115,10 @@
   max-height: calc(100vh - 32px);
   overflow: hidden;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+  // 头部固定、内容区滚动：窗口小的时候也不会把底部内容裁掉
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .settings-header {
@@ -123,6 +127,7 @@
   justify-content: space-between;
   padding: 12px 16px;
   border-bottom: 1px solid var(--border, #e0e0e0);
+  flex: 0 0 auto;
 
   h3 {
     margin: 0;
@@ -144,6 +149,32 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+  // 内容超出对话框高度时可滚动，滚动条常驻占位避免出现时抖动
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+
+  &::-webkit-scrollbar {
+    width: 10px;
+  }
+
+  &::-webkit-scrollbar-track {
+    background: var(--scrollbar, #f0f0f0);
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb, #c0c0c0);
+    border-radius: 5px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+
+    &:hover {
+      background: var(--border, #a0a0a0);
+      background-clip: content-box;
+    }
+  }
 }
 
 .settings-group {

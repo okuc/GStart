@@ -2,6 +2,13 @@
 
 本项目版本历史。发布包见 [Releases](https://github.com/okuc/GStart/releases)。
 
+## 未发布
+
+- 修「设置面板最下面的按钮被切掉一半、也没有滚动条」
+  - 对话框原来是 `overflow: hidden` 且内容区不滚动，窗口高度不够时超出的部分被直接裁掉，连滚动条都不会出现
+  - 现在标题栏固定、内容区独立滚动（`overflow-y: auto` + `scrollbar-gutter: stable`），窗口再小也能滚到最底下的「相对路径基准目录 / 更新清单地址 / 程序锁」
+  - 滚动条加宽到 10px 并改用主题的 `--scrollbar` / `--scrollbar-thumb`，深色皮肤下同样看得见
+
 ## v1.4.20
 
 - 检查更新改为直连发布平台的最新 Release：先查 GitHub，失败自动回退 Gitee（原先指向一个并不存在的静态 manifest 地址，等于形同虚设）

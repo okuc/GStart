@@ -70,14 +70,14 @@
 | 前端构建 | `pnpm build` | 通过（102 模块，无警告） |
 | 前端全量 | `pnpm test` | 13 文件 / 141 用例通过 |
 
-> 3 个 ignored 均为需要真实交互式桌面的用例（图标提取、GDI），在沙箱会话中按设计跳过。
+> 3 个 ignored 均为需要真实交互式桌面的用例（图标提取、GDI），在无桌面环境下按设计跳过。
 
 #### 环境问题复盘（2026-12-10 已解除）
 
 交付阶段曾出现"后端全量跑不了"，已定位为**环境问题而非代码问题**，两条独立故障叠加：
 
-1. **C 盘 0 字节**：WorkBuddy 会话修改备份目录堆积 10.07 GB / 12737 个文件（含 `src-tauri/target` 的 `.fingerprint`），
-   直接导致 `Edit`/`Write` 报 `database or disk is full`。旧会话目录释放后回收约 9.5 GB。
+1. **C 盘 0 字节**：开发期间的备份目录堆积 10.07 GB / 12737 个文件（含 `src-tauri/target` 的 `.fingerprint`），
+   直接导致文件写入报 `database or disk is full`。清理后回收约 9.5 GB。
 2. **D 盘删除/重命名被拦截**：`File.Delete`、`Remove-Item` 均 ERROR 5，进程内有 `edrservice` 端点防护；
    cargo 无法删除自己写的 `.o`/`.rmeta`，报 `failed to write ...rmeta: 拒绝访问`。
    最小探针证明与磁盘空间无关（`rustc m.rs` 生成 exe 成功、删除中间产物失败）。

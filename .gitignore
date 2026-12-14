@@ -36,6 +36,17 @@ release/
 .deletetest/
 .stale/
 
-# AI 助手本地工作记录与配置，不入库
+# AI 编程助手的本地记录与配置，一律不入库
 .workbuddy/
 .claude/
+.codex/
+.cursor/
+.gemini/
+.aider*/
+.continue/
+.trae/
+.windsurf/
+.kiro/
+.clinerules
+.cursorrules
+.roomodes

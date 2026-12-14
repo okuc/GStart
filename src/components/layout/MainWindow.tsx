@@ -14,7 +14,7 @@ import "./MainWindow.scss";
 type Edge = "left" | "right" | "top" | "bottom";
 
 /** 后端一次返回的窗口运行态（全部为物理像素）。 */
-interface WindowState {
+export interface WindowState {
   visible: boolean;
   cursor_x: number;
   cursor_y: number;
@@ -37,13 +37,47 @@ async function fetchWindowState(): Promise<WindowState | null> {
 }
 
 /** 光标到四条屏幕边的距离，用于「贴边唤起」判定。 */
-function cursorEdgeDistances(s: WindowState) {
+export function cursorEdgeDistances(s: WindowState) {
   return {
     left: s.cursor_x - s.monitor_x,
     right: s.monitor_x + s.monitor_width - s.cursor_x,
     top: s.cursor_y - s.monitor_y,
     bottom: s.monitor_y + s.monitor_height - s.cursor_y,
   };
+}
+
+/**
+ * 贴边唤起判定。双屏下必须先确认光标落在「窗口所在的那块显示器」工作区内：
+ * cursor_x/y 是全局桌面坐标，而 monitor_* 取自窗口所在屏。若光标在相邻的另一块屏，
+ * 直接相减得到的距离会是负数，而 `负数 <= edge` 恒成立——于是鼠标一移到副屏，
+ * 窗口就误判为「贴边」被唤起；显示后光标又不在窗口内 → 隐藏 → 再误判唤起，
+ * 每秒一次自激，且每次 show 都抢焦点、顶掉托盘菜单。
+ *
+ * 因此加两道闸：① 光标必须在窗口所在屏的工作区内；② 距离必须在 [0, edge] 之间。
+ */
+export function isCursorAtDockEdge(
+  s: WindowState,
+  actualEdge: Edge,
+  edgePx = 4,
+): boolean {
+  const inMonitor =
+    s.cursor_x >= s.monitor_x &&
+    s.cursor_x <= s.monitor_x + s.monitor_width &&
+    s.cursor_y >= s.monitor_y &&
+    s.cursor_y <= s.monitor_y + s.monitor_height;
+  if (!inMonitor) return false;
+
+  const d = cursorEdgeDistances(s);
+  switch (actualEdge) {
+    case "left":
+      return d.left >= 0 && d.left <= edgePx;
+    case "right":
+      return d.right >= 0 && d.right <= edgePx;
+    case "top":
+      return d.top >= 0 && d.top <= edgePx;
+    case "bottom":
+      return d.bottom >= 0 && d.bottom <= edgePx;
+  }
 }
 
 export default function MainWindow() {
@@ -185,15 +219,9 @@ export default function MainWindow() {
               }
             }
           } else {
-            // 窗口已隐藏：光标贴到停靠边就唤起
-            const d = cursorEdgeDistances(s);
-            const edge = 2;
-            const hit =
-              (actualEdge === "left" && d.left <= edge) ||
-              (actualEdge === "right" && d.right <= edge) ||
-              (actualEdge === "top" && d.top <= edge) ||
-              (actualEdge === "bottom" && d.bottom <= edge);
-            if (hit) {
+            // 窗口已隐藏：只有光标真正在窗口所在屏、且贴到停靠边才唤起。
+            // 双屏下不能只比距离——另一块屏的坐标会让距离变负数而恒满足 <= edge。
+            if (isCursorAtDockEdge(s, actualEdge)) {
               await showWindow();
               cursorInside = true;
             }

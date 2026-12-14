@@ -188,11 +188,115 @@
   }
 }
 
-// 分组列表
+// 分组列表 — 三段式容器：上标题条 / 内容 / 下标题条
+// 外层自身不滚动，滚动交给中间内容区，保证上下标题条始终可见
 .group-list {
   flex: 1;
-  overflow-y: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   padding: 2px 0;
+}
+
+.group-stage-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+// 上下两条横向标题带，可换行以适配窄窗口
+.group-tab-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 4px;
+  padding: 4px 6px;
+  flex: 0 0 auto;
+  background: var(--bg-secondary, #f5f7fa);
+}
+
+.group-tab-strip-top {
+  border-bottom: 1px solid var(--border-color, #e0e0e0);
+}
+
+.group-tab-strip-bottom {
+  border-top: 1px solid var(--border-color, #e0e0e0);
+}
+
+// 单个分组标题（横向 chip）
+.group-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 7px;
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--text-primary, #333333);
+  cursor: pointer;
+  user-select: none;
+  border: 1px solid var(--border-color, #e0e0e0);
+  border-radius: 10px;
+  background: var(--bg-primary, #ffffff);
+  transition: background 0.15s, border-color 0.15s;
+
+  &:hover {
+    background: var(--hover-bg, #e8f0fe);
+  }
+
+  &.expanded {
+    background: var(--primary-color, #4a90d9);
+    border-color: var(--primary-color, #4a90d9);
+    color: #ffffff;
+
+    .group-count {
+      background: rgba(255, 255, 255, 0.25);
+      color: #ffffff;
+      border-color: transparent;
+    }
+  }
+
+  &.drag-over {
+    background: var(--hover-bg, #e8f0fe);
+    border-color: var(--primary-color, #4a90d9);
+    box-shadow: inset 0 0 0 1px var(--primary-color, #4a90d9);
+  }
+
+  &[draggable="true"] {
+    cursor: grab;
+    &:active { cursor: grabbing; }
+  }
+
+  // 有自定义背景色的分组：透出底色，去掉默认 chip 底色
+  &.has-bg {
+    background: transparent;
+    border-color: rgba(128, 128, 128, 0.4);
+  }
+}
+
+.group-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+
+// 中间内容区：自身滚动，内容再多也不挤压上下标题条
+.group-content-stage {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+
+  .group-content {
+    padding: 4px 6px 6px;
+  }
+
+  // 自定义底色分组：让内容区透出分组底色
+  &.has-bg .group-content {
+    background: transparent;
+  }
 }
 
 .group-item {

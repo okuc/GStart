@@ -98,14 +98,13 @@ export default function ShortcutItem({ shortcut, dropBefore, dropAfter, selected
     setShowCtx(false);
   };
 
-  const handleOpenFileLocation = () => {
-    const target = shortcut.target;
-    const lastSlash = Math.max(target.lastIndexOf("\\"), target.lastIndexOf("/"));
-    if (lastSlash > 0) {
-      const dir = target.substring(0, lastSlash);
-      import("@tauri-apps/plugin-shell").then(({ open }) => open(dir)).catch(() => {});
-    }
+  const handleOpenFileLocation = async () => {
     setShowCtx(false);
+    try {
+      await invoke("open_file_location", { target: shortcut.target });
+    } catch (err) {
+      notifyError(err, "打开所在目录失败");
+    }
   };
 
   const handleRefreshFavicon = async () => {
@@ -125,10 +124,15 @@ export default function ShortcutItem({ shortcut, dropBefore, dropAfter, selected
   };
 
   const handleCopyPath = async () => {
-    try {
-      await navigator.clipboard.writeText(shortcut.target);
-    } catch {}
     setShowCtx(false);
+    try {
+      // 复制还原后的真实绝对路径，而不是可能带 ./ 前缀或引号的原始存储值
+      const real = await invoke<string>("resolve_target_path", { target: shortcut.target });
+      await navigator.clipboard.writeText(real);
+      toast("已复制路径", "success");
+    } catch (err) {
+      notifyError(err, "复制路径失败");
+    }
   };
 
   return (
@@ -170,7 +174,9 @@ export default function ShortcutItem({ shortcut, dropBefore, dropAfter, selected
           {shortcut.shortcutType === "url" && (
             <div className="menu-item" onClick={handleRefreshFavicon}>更新网站图标</div>
           )}
-          <div className="menu-item" onClick={handleOpenFileLocation}>打开文件位置</div>
+          {shortcut.shortcutType !== "url" && shortcut.shortcutType !== "command" && (
+            <div className="menu-item" onClick={handleOpenFileLocation}>打开文件位置</div>
+          )}
           <div className="menu-item" onClick={handleCopyPath}>复制目标路径</div>
           <div className="menu-divider" />
           <div className="menu-item" onClick={handleDelete}>删除</div>

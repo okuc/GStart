@@ -76,4 +76,41 @@ describe("ShortcutItem", () => {
     const { container } = render(<ShortcutItem shortcut={mockShortcut} selected />);
     expect(container.querySelector(".shortcut-item.selected")).toBeTruthy();
   });
+
+  it("复制路径：先还原成绝对路径，再写入剪贴板", async () => {
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === "resolve_target_path") return "D:\\Program Files\\chrome.exe";
+      return null;
+    });
+    render(<ShortcutItem shortcut={mockShortcut} />);
+    fireEvent.contextMenu(screen.getByText("Chrome"));
+    fireEvent.click(screen.getByText("复制目标路径"));
+    await vi.waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("resolve_target_path", { target: mockShortcut.target });
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith("D:\\Program Files\\chrome.exe");
+    });
+  });
+
+  it("打开所在目录：调用后端命令（打开并选中），不再前端截字符串", async () => {
+    vi.mocked(invoke).mockResolvedValue(null);
+    render(<ShortcutItem shortcut={mockShortcut} />);
+    fireEvent.contextMenu(screen.getByText("Chrome"));
+    fireEvent.click(screen.getByText("打开文件位置"));
+    await vi.waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("open_file_location", { target: mockShortcut.target });
+    });
+  });
+
+  it("URL / 系统命令类型不显示「打开文件位置」（没有实体目录）", () => {
+    const url = { ...mockShortcut, shortcutType: "url" as const };
+    const { unmount } = render(<ShortcutItem shortcut={url} />);
+    fireEvent.contextMenu(screen.getByText("Chrome"));
+    expect(screen.queryByText("打开文件位置")).toBeNull();
+    expect(screen.getByText("复制目标路径")).toBeInTheDocument();
+    unmount();
+
+    render(<ShortcutItem shortcut={{ ...mockShortcut, shortcutType: "command" as const }} />);
+    fireEvent.contextMenu(screen.getByText("Chrome"));
+    expect(screen.queryByText("打开文件位置")).toBeNull();
+  });
 });

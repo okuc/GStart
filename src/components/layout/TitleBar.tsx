@@ -85,12 +85,16 @@ export default function TitleBar() {
   }, [showMenu]);
 
   /**
-   * 关闭 = 收进托盘。
-   * 走后端命令而不是直接 `getCurrentWindow().hide()`：
+   * 「－」和「×」统一 = 收进托盘。
+   * 走后端命令而不是 `getCurrentWindow().hide()` / `minimize()`：
    * 后端会走 ShowWindow 并写日志，万一 Tauri 侧 API 被拒也能真的把窗口收起来
    * （原来一旦 hide() 失败，窗口就完全不响应，用户只能去任务管理器结束进程）。
+   *
+   * 「－」以前走系统最小化：窗口仍是 IsIconic，而 IsWindowVisible 对最小化
+   * 窗口返回 true，中键/托盘 toggle 会误判为「已显示」而反向隐藏，表现为
+   * 中键要按两次才唤回。两个按钮统一收进托盘后不再产生最小化态。
    */
-  const handleClose = async () => {
+  const handleHideToTray = async () => {
     try {
       await invoke("hide_main_window");
     } catch (err) {
@@ -174,8 +178,8 @@ export default function TitleBar() {
       <div className="titlebar-actions">
         <button
           className="titlebar-btn"
-          title="最小化"
-          onClick={() => getCurrentWindow().minimize()}
+          title="最小化到托盘"
+          onClick={handleHideToTray}
         >
           <Icon name="minus" size={13} />
         </button>
@@ -189,7 +193,7 @@ export default function TitleBar() {
         <button
           className="titlebar-btn close"
           title="关闭"
-          onClick={handleClose}
+          onClick={handleHideToTray}
         >
           <Icon name="x" size={13} />
         </button>

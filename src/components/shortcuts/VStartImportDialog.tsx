@@ -397,8 +397,8 @@ export default function VStartImportDialog({ onClose }: Props) {
                     重新解析
                   </button>
                   <p className="vs-hint">
-                    音速启动用 VS:/VU: 记「另一台机器上的盘符」。本机数据里两者都已失效，
-                    所以默认按 C: 与用户目录还原。
+                    VS: 是音速启动记的「软件所在盘」，默认按音速启动的安装盘还原（软件通常和它装在同一块盘）；
+                    VU: 按当前用户目录。若某条目标实际在别的盘，在这里改对应的盘符后点「重新解析」。
                   </p>
                 </div>
               )}

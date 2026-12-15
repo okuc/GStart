@@ -11,9 +11,14 @@ static MOUSE_HOTKEYS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new()
 static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 static HOOK_THREAD_ID: OnceLock<u32> = OnceLock::new();
 static SHUTDOWN: AtomicBool = AtomicBool::new(false);
+/// 组合捕获模式：录制热键时置 true，下一次鼠标中键/侧键按下只上报组合、不触发动作。
+static CAPTURING: AtomicBool = AtomicBool::new(false);
+/// 捕获事件名，与前端 HotkeySettings 的监听保持一致。
+const CAPTURE_EVENT: &str = "mouse-combo-captured";
 
 pub fn init(app_handle: AppHandle) {
     SHUTDOWN.store(false, Ordering::SeqCst);
+    CAPTURING.store(false, Ordering::SeqCst);
     MOUSE_HOTKEYS.set(Mutex::new(HashMap::new())).ok();
     APP_HANDLE.set(app_handle).ok();
 
@@ -25,6 +30,7 @@ pub fn init(app_handle: AppHandle) {
 }
 
 pub fn shutdown() {
+    CAPTURING.store(false, Ordering::SeqCst);
     if SHUTDOWN.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -54,6 +60,16 @@ pub fn unregister_combo(combo: &str) {
             m.remove(combo);
         }
     }
+}
+
+/// 开启组合捕获：下一次中键/侧键按下会作为录制结果上报，而不是触发已注册的热键。
+pub fn start_capture() {
+    CAPTURING.store(true, Ordering::SeqCst);
+}
+
+/// 关闭组合捕获（用户取消录制时调用）。
+pub fn stop_capture() {
+    CAPTURING.store(false, Ordering::SeqCst);
 }
 
 unsafe extern "system" fn mouse_hook_proc(
@@ -95,6 +111,15 @@ unsafe extern "system" fn mouse_hook_proc(
 
             parts.push(button);
             let combo = parts.join("+");
+
+            // 录制模式：这次按键作为捕获结果上报前端，并自动结束捕获（一次性）。
+            // 消费掉事件（return 1），避免侧键同时触发系统的前进/后退导航。
+            if CAPTURING.swap(false, Ordering::SeqCst) {
+                if let Some(app) = APP_HANDLE.get() {
+                    let _ = app.emit(CAPTURE_EVENT, combo);
+                }
+                return 1;
+            }
 
             if let Some(map) = MOUSE_HOTKEYS.get() {
                 if let Ok(m) = map.lock() {

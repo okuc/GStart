@@ -130,3 +130,67 @@ describe("ShortcutEditDialog 路径类型", () => {
     expect(screen.queryByText("改为绝对路径")).not.toBeInTheDocument();
   });
 });
+
+
+describe("ShortcutEditDialog 新建模式", () => {
+  const onSave = vi.fn();
+  const onClose = vi.fn();
+
+  beforeEach(() => {
+    onSave.mockClear();
+    vi.mocked(invoke).mockReset();
+    vi.mocked(invoke).mockResolvedValue(null);
+  });
+
+  it("新建模式显示添加文案，编辑模式保持原文案", () => {
+    const { unmount } = render(
+      <ShortcutEditDialog shortcut={urlShortcut} mode="create" onSave={onSave} onClose={onClose} />
+    );
+    expect(screen.getByText("添加快捷方式")).toBeInTheDocument();
+    expect(screen.getByText("添加")).toBeInTheDocument();
+    expect(screen.queryByText("编辑快捷方式")).not.toBeInTheDocument();
+    unmount();
+
+    render(<ShortcutEditDialog shortcut={urlShortcut} onSave={onSave} onClose={onClose} />);
+    expect(screen.getByText("编辑快捷方式")).toBeInTheDocument();
+    expect(screen.getByText("保存")).toBeInTheDocument();
+  });
+
+  it("连点多次保存只提交一次（防重入锁）", () => {
+    const slowSave = vi.fn(async () => { await Promise.resolve(); });
+    render(
+      <ShortcutEditDialog shortcut={urlShortcut} mode="create" onSave={slowSave} onClose={onClose} />
+    );
+    const addBtn = screen.getByText("添加");
+    for (let i = 0; i < 8; i++) fireEvent.click(addBtn);
+    expect(slowSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("提交中禁用保存按钮并显示处理中，完成后恢复", async () => {
+    let release!: () => void;
+    const slowSave = vi.fn(() => new Promise<void>((resolve) => { release = resolve; }));
+    render(
+      <ShortcutEditDialog shortcut={urlShortcut} mode="create" onSave={slowSave} onClose={onClose} />
+    );
+    fireEvent.click(screen.getByText("添加"));
+    const busyBtn = screen.getByText("处理中...") as HTMLButtonElement;
+    expect(busyBtn.disabled).toBe(true);
+    expect(screen.getByText("取消")).toBeDisabled();
+
+    release();
+    await waitFor(() => expect(screen.getByText("添加")).toBeInTheDocument());
+    expect(screen.getByText("添加")).not.toBeDisabled();
+  });
+
+  it("新建模式下网址类型不显示目标浏览按钮，文件类型显示", () => {
+    const { container } = render(
+      <ShortcutEditDialog shortcut={urlShortcut} mode="create" onSave={onSave} onClose={onClose} />
+    );
+    const targetGroup = () => Array.from(container.querySelectorAll(".edit-group")).find(
+      (g) => g.querySelector("label")?.textContent === "目标"
+    );
+    expect(targetGroup()?.querySelector(".browse-btn")).toBeNull();
+    fireEvent.change(screen.getAllByRole("combobox")[0], { target: { value: "application" } });
+    expect(targetGroup()?.querySelector(".browse-btn")).not.toBeNull();
+  });
+});

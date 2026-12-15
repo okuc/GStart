@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Shortcut } from "../../stores/shortcutStore";
@@ -8,8 +8,10 @@ import "./ShortcutEditDialog.scss";
 
 interface Props {
   shortcut: Shortcut;
-  onSave: (updates: Partial<Shortcut>) => void;
+  onSave: (updates: Partial<Shortcut>) => void | Promise<void>;
   onClose: () => void;
+  /** create 模式用于「添加新条目」，文案与自动识别网址；edit 模式保持原样。 */
+  mode?: "create" | "edit";
 }
 
 type StoredPathKind = "relative" | "absolute" | "url" | "command" | "empty";
@@ -39,7 +41,8 @@ export function describeStoredPath(raw: string): string {
   return storedPathLabel(classifyStoredPath(raw));
 }
 
-export default function ShortcutEditDialog({ shortcut, onSave, onClose }: Props) {
+export default function ShortcutEditDialog({ shortcut, onSave, onClose, mode = "edit" }: Props) {
+  const isCreate = mode === "create";
   const [name, setName] = useState(shortcut.name);
   const [target, setTarget] = useState(shortcut.target);
   const [shortcutType, setShortcutType] = useState(shortcut.shortcutType);
@@ -57,6 +60,9 @@ export default function ShortcutEditDialog({ shortcut, onSave, onClose }: Props)
   const [showIconPicker, setShowIconPicker] = useState(false);
   const [pathDetail, setPathDetail] = useState("");
   const [canRelativize, setCanRelativize] = useState(false);
+  // 同步锁：连点「添加 / 保存」时只允许第一次提交真正落地，避免重复建条目
+  const submittingRef = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
 
   const baseDir = useConfigStore((state) => state.relativeBaseDir);
   const trimmedTarget = target.trim();
@@ -68,7 +74,9 @@ export default function ShortcutEditDialog({ shortcut, onSave, onClose }: Props)
     setCanRelativize(false);
 
     if (!trimmedTarget) {
-      setPathDetail("填写目标后可查看它是相对路径还是绝对路径");
+      setPathDetail(isCreate
+        ? "可粘贴网址，或浏览选择程序 / 文件；网址会自动识别类型"
+        : "填写目标后可查看它是相对路径还是绝对路径");
     } else if (pathKind === "relative") {
       setPathDetail("正在解析实际路径…");
       invoke<string>("resolve_target_path", { target: trimmedTarget })
@@ -100,7 +108,15 @@ export default function ShortcutEditDialog({ shortcut, onSave, onClose }: Props)
     return () => {
       alive = false;
     };
-  }, [trimmedTarget, pathKind]);
+  }, [trimmedTarget, pathKind, isCreate]);
+
+  // 新建时粘贴 http(s):// 或 www. 开头的网址自动切成「网址」类型；
+  // 用户一旦手动选过类型就不再覆盖，避免把想存成文件的 http 链接改掉。
+  const manualTypeRef = useRef(false);
+  useEffect(() => {
+    if (!isCreate || manualTypeRef.current) return;
+    if (/^(https?:\/\/|www\.)/i.test(trimmedTarget)) setShortcutType("url");
+  }, [isCreate, trimmedTarget]);
 
   const handleConvertToRelative = async () => {
     try {
@@ -171,32 +187,40 @@ export default function ShortcutEditDialog({ shortcut, onSave, onClose }: Props)
     }
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (submittingRef.current) return;
     if (!name.trim() || !target.trim()) return;
-    onSave({
-      name: name.trim(),
-      target: target.trim(),
-      shortcutType,
-      iconPath: iconPath.trim() || undefined,
-      iconCache: iconCache || undefined,
-      args: args.trim() || undefined,
-      workDir: workDir.trim() || undefined,
-      runType,
-      note: note.trim() || undefined,
-      loginMode,
-      loginUser: loginMode === "none" ? undefined : loginUser.trim() || undefined,
-      // 留空表示“不改动已保存的密码”，勾选清除才真正清掉
-      loginPassword: loginMode === "none" || clearPassword
-        ? ""
-        : loginPassword || undefined,
-    });
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      await onSave({
+        name: name.trim(),
+        target: target.trim(),
+        shortcutType,
+        iconPath: iconPath.trim() || undefined,
+        iconCache: iconCache || undefined,
+        args: args.trim() || undefined,
+        workDir: workDir.trim() || undefined,
+        runType,
+        note: note.trim() || undefined,
+        loginMode,
+        loginUser: loginMode === "none" ? undefined : loginUser.trim() || undefined,
+        // 留空表示“不改动已保存的密码”，勾选清除才真正清掉
+        loginPassword: loginMode === "none" || clearPassword
+          ? ""
+          : loginPassword || undefined,
+      });
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   };
 
   return (
     <div className="edit-overlay" onClick={onClose}>
       <div className="edit-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="edit-header">
-          <h3>编辑快捷方式</h3>
+          <h3>{isCreate ? "添加快捷方式" : "编辑快捷方式"}</h3>
           <button className="close-btn" onClick={onClose}>✕</button>
         </div>
         <div className="edit-body">
@@ -208,8 +232,10 @@ export default function ShortcutEditDialog({ shortcut, onSave, onClose }: Props)
           <div className="edit-group">
             <label>目标</label>
             <div className="edit-row">
-              <input type="text" value={target} onChange={(e) => setTarget(e.target.value)} />
-              <button className="browse-btn" onClick={handleBrowseTarget}>浏览...</button>
+              <input type="text" value={target} onChange={(e) => setTarget(e.target.value)} placeholder={shortcutType === "url" ? "https://example.com" : "程序路径 / 网址 / 文件夹路径"} />
+              {(!isCreate || shortcutType !== "url") && (
+                <button className="browse-btn" onClick={handleBrowseTarget}>浏览...</button>
+              )}
             </div>
             <div className="path-info">
               <span className={`path-badge path-${pathKind}`}>{storedPathLabel(pathKind)}</span>
@@ -234,7 +260,7 @@ export default function ShortcutEditDialog({ shortcut, onSave, onClose }: Props)
 
           <div className="edit-group">
             <label>类型</label>
-            <select value={shortcutType} onChange={(e) => setShortcutType(e.target.value as Shortcut["shortcutType"])}>
+            <select value={shortcutType} onChange={(e) => { manualTypeRef.current = true; setShortcutType(e.target.value as Shortcut["shortcutType"]); }}>
               <option value="application">应用程序</option>
               <option value="folder">文件夹</option>
               <option value="url">网址</option>
@@ -352,8 +378,10 @@ export default function ShortcutEditDialog({ shortcut, onSave, onClose }: Props)
           />
         )}
         <div className="edit-footer">
-          <button className="btn-cancel" onClick={onClose}>取消</button>
-          <button className="btn-save" onClick={handleSave} disabled={!name.trim() || !target.trim()}>保存</button>
+          <button className="btn-cancel" onClick={onClose} disabled={submitting}>取消</button>
+          <button className="btn-save" onClick={handleSave} disabled={submitting || !name.trim() || !target.trim()}>
+            {submitting ? "处理中..." : isCreate ? "添加" : "保存"}
+          </button>
         </div>
       </div>
     </div>

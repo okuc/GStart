@@ -1,6 +1,6 @@
 {
   "name": "gstart",
-  "version": "1.4.21",
+  "version": "1.4.22",
   "description": "GStart - 桌面快速启动工具，可导入 VStart 5.x 数据",
   "license": "MIT",
   "author": "GStart Contributors",
@@ -33,6 +33,9 @@
     "@tauri-apps/plugin-global-shortcut": "^2.2.0",
     "@tauri-apps/plugin-notification": "^2.2.0",
     "@tauri-apps/plugin-shell": "^2.2.0",
+    "dompurify": "^3.5.1",
+    "lunar-javascript": "^1.7.9",
+    "marked": "^18.4.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "zustand": "^4.5.5"

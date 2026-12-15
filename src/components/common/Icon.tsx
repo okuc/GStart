@@ -314,6 +314,19 @@ const icons = {
       <path d="M3 9h18M3 15h18" />
     </>
   ),
+  // —— 排序方式 ——
+  sortManual: (
+    <>
+      <path d="M4 8h13M4 8l3-3M4 8l3 3" />
+      <path d="M4 16h13M17 16l-3-3M17 16l-3 3" />
+    </>
+  ),
+  sortFrequency: (
+    <>
+      <path d="M4 20V11M10 20V5M16 20v-6" />
+      <path d="M2 20h18" />
+    </>
+  ),
 } as const;
 
 export type IconName = keyof typeof icons;

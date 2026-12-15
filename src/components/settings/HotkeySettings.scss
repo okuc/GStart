@@ -134,6 +134,16 @@
   }
 }
 
+.mouse-capture-hint {
+  flex: 1;
+  min-width: 0;
+  font-size: 10px;
+  color: #e67e22;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .hotkey-action {
   width: 100%;
   border: 1px solid var(--border, #e0e0e0);

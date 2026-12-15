@@ -99,6 +99,60 @@ pub fn resolve_target_path(target: String, state: State<AppState>) -> Result<Str
     Ok(resolve_stored_candidates(&target, &bases))
 }
 
+/// 打开目标所在文件夹并选中该文件（右键「打开文件位置」）。
+///
+/// 与前端自己截字符串不同：这里先按同一套规则把相对目标还原成真实路径，
+/// 再去引号、展开环境变量，最后用 `explorer /select,"完整路径"` 打开。
+/// 网址、系统命令、找不到实体的目标返回 Err，让前端弹出可见提示而不是静默失败。
+#[tauri::command]
+pub fn open_file_location(target: String, state: State<AppState>) -> Result<(), String> {
+    // URL / 内置项没有实体文件
+    let trimmed = target.trim();
+    if !has_openable_entity(trimmed) {
+        return Err("该项没有实体文件，无法打开所在目录".to_string());
+    }
+
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let bases = candidate_bases(&db);
+    let resolved = resolve_stored_candidates(trimmed, &bases);
+    let clean = expand_env_vars(&strip_wrapping_quotes(&resolved));
+
+    // 必须是磁盘上确实存在的路径，才谈得上「所在文件夹」
+    let path = std::path::Path::new(&clean);
+    if !path.is_absolute() || !path.exists() {
+        return Err(format!(
+            "找不到目标文件，无法打开所在目录：{}",
+            if clean.is_empty() {
+                "(空路径)"
+            } else {
+                &clean
+            }
+        ));
+    }
+
+    // explorer /select, 需要用引号包住完整路径，避免空格/中文被拆开
+    let args = explorer_select_args(&clean);
+    crate::launcher::shell_open("explorer.exe", None, Some(&args), None, false)
+        .map_err(|e| e.message())
+}
+
+/// 生成 `explorer.exe /select,` 的参数串。整段路径用引号包裹，
+/// 否则 `C:\Program Files\x.exe` 这类带空格路径会被 explorer 拆成多个参数，
+/// 表现为「点了没反应」——正是旧实现前端手截目录再 open 的坑。
+pub fn explorer_select_args(path: &str) -> String {
+    format!("/select,\"{}\"", path)
+}
+
+/// 目标是否有实体文件可打开所在目录。网址、内置指令没有实体，应直接拒绝。
+pub fn has_openable_entity(target: &str) -> bool {
+    let t = target.trim();
+    !t.is_empty()
+        && !t.contains("://")
+        && !t.starts_with('#')
+        && !t.starts_with('!')
+        && !t.starts_with('>')
+}
+
 /// 判断是否为相对路径存储值。
 pub fn is_relative(raw: &str) -> bool {
     raw.trim_start().starts_with(REL_PREFIX)
@@ -710,6 +764,28 @@ mod tests {
         );
         // 不存在的命令名返回 None，不能瞎给一个路径
         assert!(resolve_command_path("no_such_tool_zz.exe").is_none());
+    }
+
+    #[test]
+    fn explorer_select_args_quotes_path_with_spaces() {
+        // 带空格路径必须整体加引号，否则 explorer 拆参数导致「点了没反应」
+        assert_eq!(
+            explorer_select_args(r"C:\Program Files\Chrome\chrome.exe"),
+            r#"/select,"C:\Program Files\Chrome\chrome.exe""#
+        );
+        assert_eq!(explorer_select_args(r"D:\a.exe"), r#"/select,"D:\a.exe""#);
+    }
+
+    #[test]
+    fn has_openable_entity_rejects_url_and_builtin() {
+        assert!(!has_openable_entity(""));
+        assert!(!has_openable_entity("   "));
+        assert!(!has_openable_entity("https://example.com"));
+        assert!(!has_openable_entity("#lock"));
+        assert!(!has_openable_entity("!volume"));
+        assert!(!has_openable_entity(">shutdown"));
+        assert!(has_openable_entity(r"C:\Program Files\x.exe"));
+        assert!(has_openable_entity(r".\soft\x.exe"));
     }
 
     /// 手动排查用：把一条条裸命令丢进来，看能不能还原成真实文件。

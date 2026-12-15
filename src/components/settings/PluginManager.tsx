@@ -20,7 +20,7 @@ const builtinPlugins: PluginInfo[] = [
   {
     id: "weather",
     name: "天气预报",
-    description: "显示当前城市天气信息，支持切换城市",
+    description: "实时天气与未来预报，支持多城市切换与离线缓存",
     icon: "🌤️",
     enabled: true,
     type: "builtin",
@@ -28,7 +28,7 @@ const builtinPlugins: PluginInfo[] = [
   {
     id: "calendar",
     name: "日历",
-    description: "显示月历视图，支持月份切换",
+    description: "农历、节气、法定节假日与调休，标注当日计划任务",
     icon: "📅",
     enabled: true,
     type: "builtin",
@@ -36,7 +36,7 @@ const builtinPlugins: PluginInfo[] = [
   {
     id: "collector",
     name: "收集面板",
-    description: "收集和管理文本片段，支持剪贴板粘贴",
+    description: "收集文本片段，支持时间戳、搜索与剪贴板粘贴",
     icon: "📋",
     enabled: true,
     type: "builtin",
@@ -44,7 +44,7 @@ const builtinPlugins: PluginInfo[] = [
   {
     id: "notepad",
     name: "记事本",
-    description: "简易记事本，支持保存和加载内容",
+    description: "支持 Markdown 编辑与预览，自动保存，字数统计",
     icon: "📝",
     enabled: true,
     type: "builtin",
@@ -133,7 +133,7 @@ export default function PluginManager({ onClose }: Props) {
         </div>
         <div className="plugin-footer">
           <div className="plugin-note">
-            注：内置插件为系统自带功能，外部插件可通过插件市场安装
+            以上为内置插件，可在主面板底部工具条开关；关闭后对应按钮将隐藏
           </div>
         </div>
       </div>

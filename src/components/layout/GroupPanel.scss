@@ -131,6 +131,36 @@
   }
 }
 
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.add-shortcut-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border: 1px solid var(--border-color, #e0e0e0);
+  background: var(--bg-primary, #ffffff);
+  color: var(--text-primary, #333333);
+  cursor: pointer;
+  font-size: 10px;
+  border-radius: 3px;
+
+  &:hover:not(:disabled) {
+    background: var(--hover-bg, #e8f0fe);
+    border-color: var(--primary-color, #4a90d9);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+}
+
 .add-group-btn {
   display: inline-flex;
   align-items: center;
@@ -188,122 +218,31 @@
   }
 }
 
-// 分组列表 — 三段式容器：上标题条 / 内容 / 下标题条
-// 外层自身不滚动，滚动交给中间内容区，保证上下标题条始终可见
+// 分组列表 — 单列横条：展开组的内容区弹性撑满中间，后面的分组贴到列表底部，
+// 中间不浪费空间（与音速启动一致）。折叠组过多时列表整体仍可滚动。
 .group-list {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow-y: auto;
   padding: 2px 0;
 }
 
-.group-stage-wrap {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-// 上下两条横向标题带，可换行以适配窄窗口
-.group-tab-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
-  gap: 4px;
-  padding: 4px 6px;
-  flex: 0 0 auto;
-  background: var(--bg-secondary, #f5f7fa);
-}
-
-.group-tab-strip-top {
-  border-bottom: 1px solid var(--border-color, #e0e0e0);
-}
-
-.group-tab-strip-bottom {
-  border-top: 1px solid var(--border-color, #e0e0e0);
-}
-
-// 单个分组标题（横向 chip）
-.group-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  padding: 3px 7px;
-  font-size: 11px;
-  white-space: nowrap;
-  color: var(--text-primary, #333333);
-  cursor: pointer;
-  user-select: none;
-  border: 1px solid var(--border-color, #e0e0e0);
-  border-radius: 10px;
-  background: var(--bg-primary, #ffffff);
-  transition: background 0.15s, border-color 0.15s;
-
-  &:hover {
-    background: var(--hover-bg, #e8f0fe);
-  }
-
-  &.expanded {
-    background: var(--primary-color, #4a90d9);
-    border-color: var(--primary-color, #4a90d9);
-    color: #ffffff;
-
-    .group-count {
-      background: rgba(255, 255, 255, 0.25);
-      color: #ffffff;
-      border-color: transparent;
-    }
-  }
-
-  &.drag-over {
-    background: var(--hover-bg, #e8f0fe);
-    border-color: var(--primary-color, #4a90d9);
-    box-shadow: inset 0 0 0 1px var(--primary-color, #4a90d9);
-  }
-
-  &[draggable="true"] {
-    cursor: grab;
-    &:active { cursor: grabbing; }
-  }
-
-  // 有自定义背景色的分组：透出底色，去掉默认 chip 底色
-  &.has-bg {
-    background: transparent;
-    border-color: rgba(128, 128, 128, 0.4);
-  }
-}
-
-.group-tab-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 500;
-}
-
-// 中间内容区：自身滚动，内容再多也不挤压上下标题条
-.group-content-stage {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-
-  .group-content {
-    padding: 4px 6px 6px;
-  }
-
-  // 自定义底色分组：让内容区透出分组底色
-  &.has-bg .group-content {
-    background: transparent;
-  }
-}
-
 .group-item {
+  flex: 0 0 auto;
   border-bottom: 1px solid var(--border-color, #e0e0e0);
 
   &:last-child {
     border-bottom: none;
+  }
+
+  // 展开组吃掉列表剩余高度，把后面的分组压到底部
+  &.expanded {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
   }
 }
 
@@ -311,7 +250,9 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 8px;
+  /* 二级分组标题条压紧：11 个分组时不再吃掉半个面板。
+     3px 上下 + 11px 字 + 1px 分隔 ≈ 22px，比原 7px/12px 的 ~30px 省约 1/4。 */
+  padding: 3px 8px;
   cursor: pointer;
   user-select: none;
   transition: background 0.15s;
@@ -328,8 +269,9 @@
   }
 }
 
-/* 当前展开的分组再压深一点，并保留左侧强调条 */
+/* 当前展开的分组再压深一点，并保留左侧强调条；标题固定高度不参与压缩 */
 .group-item.expanded > .group-header {
+  flex: 0 0 auto;
   background:
     linear-gradient(rgba(0, 0, 0, 0.055), rgba(0, 0, 0, 0.055)),
     var(--group-header, var(--bg-secondary, #f5f7fa));
@@ -346,7 +288,7 @@
 
 .group-name {
   flex: 1;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 500;
   color: var(--text-primary, #333333);
 }
@@ -360,7 +302,34 @@
   border: 1px solid var(--border-color, #e0e0e0);
 }
 
-.group-content {
+.group-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-secondary, #999999);
+  cursor: pointer;
+  opacity: 0.55;
+
+  .group-header:hover &,
+  &:focus-visible {
+    opacity: 1;
+    border-color: var(--border-color, #e0e0e0);
+    background: var(--bg-primary, #ffffff);
+  }
+
+  &:hover {
+    color: var(--primary-color, #4a90d9);
+  }
+}
+
+.group-content,
+.group-content-stage {
   padding: 4px 6px 6px 24px;
   /* 展开后的二级面板比主面板略深一点，白色/浅色皮肤下也能看出这是一块独立区域 */
   background:
@@ -371,12 +340,16 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
     gap: 4px;
+    /* 容器被外层 flex 撑满高度时，行轨道不能按比例拉满（否则两行各占一半、三行各占 1/3）。
+       start 让行高只按内容需要，从顶部排列，与宽度 auto-fill 按内容计算保持一致。 */
+    align-content: start;
   }
 
   &.view-small {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
     gap: 3px;
+    align-content: start;
   }
 
   &.view-list {
@@ -386,11 +359,42 @@
   }
 }
 
+/* 展开内容弹性撑满展开组的剩余高度并自身滚动：中间区域被充分利用，
+   内容再多也只在自身区域内滚动，后续分组始终贴底可见。 */
+.group-content-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+
+  &.has-bg {
+    background: transparent;
+  }
+}
+
 .group-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
   padding: 10px;
   text-align: center;
   font-size: 10px;
   color: var(--text-secondary, #999999);
+
+  .group-empty-add {
+    padding: 2px 8px;
+    border: 1px dashed var(--primary-color, #4a90d9);
+    border-radius: 3px;
+    background: transparent;
+    color: var(--primary-color, #4a90d9);
+    font-size: 10px;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--hover-bg, #e8f0fe);
+    }
+  }
 }
 
 // 底部工具栏
@@ -467,6 +471,15 @@
 
   &:hover {
     background: var(--hover-bg, #e8f0fe);
+  }
+
+  &.disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+
+    &:hover {
+      background: transparent;
+    }
   }
 }
 
@@ -641,25 +654,25 @@
   margin-left: auto;
 }
 
-.sort-select {
-  max-width: 96px;
-  padding: 2px 4px;
-  font-size: 11px;
-  color: var(--text, #333);
-  background: var(--bg, #fff);
-  border: 1px solid var(--border, #ddd);
-  border-radius: 4px;
+.sort-mode-switcher {
+  display: flex;
+  gap: 1px;
+  border: 1px solid var(--border-color, #e0e0e0);
+  border-radius: 3px;
+  overflow: hidden;
 }
 
 /* 自定义背景色的分组，让子块透出底色 */
 .group-item.has-bg {
   .group-header,
-  .group-content {
+  .group-content,
+  .group-content-stage {
     background: transparent;
   }
 }
 
-.group-content.view-detail {
+.group-content.view-detail,
+.group-content-stage.view-detail {
   display: flex;
   flex-direction: column;
   gap: 1px;

@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { useHotkeyStore, getConflictingHotkeyIds } from "../../stores/hotkeyStore";
 import { useShortcutStore } from "../../stores/shortcutStore";
 import "./HotkeySettings.scss";
@@ -60,40 +62,70 @@ export default function HotkeySettings({ onClose }: Props) {
     }
   }, [recording, handleDocKeyDown, handleDocKeyUp]);
 
+  const stopMouseCapture = useCallback(() => {
+    invoke("stop_mouse_capture").catch(() => {});
+  }, []);
+
+  // 鼠标录制走后端 WH_MOUSE_LL 全局钩子：WebView2 里侧键/X1/X2 的 DOM 事件
+  // 会被浏览器前进/后退导航吞掉，元素级 onMouseDown 收不到；钩子捕获到的组合
+  // 与实际触发共用同一套格式，录入后即可生效。
+  useEffect(() => {
+    if (!mouseRecording) return;
+    let disposed = false;
+    let unlistenFn: (() => void) | null = null;
+
+    (async () => {
+      try {
+        const fn = await listen<string>("mouse-combo-captured", (event) => {
+          if (disposed) return;
+          const combo = event.payload;
+          if (combo) {
+            updateHotkey(mouseRecording, { keyCombination: combo, triggerType: "mouse" });
+          }
+          setMouseRecording(null);
+        });
+        if (disposed) { fn(); return; }
+        unlistenFn = fn;
+        await invoke("start_mouse_capture");
+        if (disposed) stopMouseCapture();
+      } catch (err) {
+        console.error("启动鼠标热键录制失败:", err);
+        if (!disposed) setMouseRecording(null);
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      unlistenFn?.();
+      stopMouseCapture();
+    };
+  }, [mouseRecording, updateHotkey, stopMouseCapture]);
+
+  // Esc 取消录制。焦点变化不再自动取消，避免按键途中失焦导致录制丢失。
+  useEffect(() => {
+    if (!mouseRecording) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setMouseRecording(null);
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [mouseRecording]);
+
   const handleRecord = (id: string, type: "keyboard" | "mouse") => {
     recordedKeyRef.current = "";
     setDisplayKey("");
     if (type === "mouse") {
-      setMouseRecording(id);
       setRecording(null);
+      setMouseRecording(id);
     } else {
-      setRecording(id);
+      stopMouseCapture();
       setMouseRecording(null);
+      setRecording(id);
     }
-  };
-
-  const handleMouseDown = (e: React.MouseEvent) => {
-    if (!mouseRecording) return;
-    e.preventDefault();
-    e.stopPropagation();
-
-    const parts: string[] = [];
-    if (e.ctrlKey) parts.push("Ctrl");
-    if (e.altKey) parts.push("Alt");
-    if (e.shiftKey) parts.push("Shift");
-
-    let button = "";
-    switch (e.button) {
-      case 1: button = "Middle"; break;
-      case 3: button = "X1"; break;
-      case 4: button = "X2"; break;
-      default: return;
-    }
-
-    parts.push(button);
-    const combo = parts.join("+");
-    updateHotkey(mouseRecording, { keyCombination: combo, triggerType: "mouse" });
-    setMouseRecording(null);
   };
 
   const handleManualMouseInput = (id: string, value: string) => {
@@ -119,7 +151,7 @@ export default function HotkeySettings({ onClose }: Props) {
 
   const displayCombo = (hk: typeof hotkeys[0]) => {
     if (recording === hk.id) return displayKey || "请按键...";
-    if (mouseRecording === hk.id) return "请按鼠标键...";
+    if (mouseRecording === hk.id) return "请按鼠标中键/侧键…";
     if (!hk.keyCombination) return "未设置";
     return hk.keyCombination
       .replace(/CommandOrControl/g, "Ctrl")
@@ -168,25 +200,21 @@ export default function HotkeySettings({ onClose }: Props) {
                 </select>
                 {(hk.triggerType || "keyboard") === "mouse" ? (
                   mouseRecording === hk.id ? (
-                    <input
-                      type="text"
-                      className="hotkey-key recording-mouse"
-                      placeholder="按鼠标键或输入 Middle/X1/X2"
-                      defaultValue=""
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          const input = e.currentTarget as HTMLInputElement;
-                          handleManualMouseInput(hk.id, input.value);
-                        }
-                      }}
-                      onBlur={(e) => {
-                        const val = e.currentTarget.value;
-                        if (val) handleManualMouseInput(hk.id, val);
-                        else setMouseRecording(null);
-                      }}
-                      onMouseDown={handleMouseDown}
-                      autoFocus
-                    />
+                    <>
+                      <span className="mouse-capture-hint">请按鼠标中键/侧键…（Esc 取消）</span>
+                      <input
+                        type="text"
+                        className="hotkey-key recording-mouse"
+                        placeholder="也可手工输入 Middle/X1/X2"
+                        defaultValue=""
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            const input = e.currentTarget as HTMLInputElement;
+                            handleManualMouseInput(hk.id, input.value);
+                          }
+                        }}
+                      />
+                    </>
                   ) : (
                     <button
                       className="hotkey-key"

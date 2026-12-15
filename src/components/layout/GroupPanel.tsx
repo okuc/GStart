@@ -10,6 +10,7 @@ import { useShortcutStore } from "../../stores/shortcutStore";
 import { useTabStore } from "../../stores/tabStore";
 import { useConfigStore } from "../../stores/configStore";
 import ShortcutItem from "../shortcuts/ShortcutItem";
+import AddShortcutDialog from "../shortcuts/AddShortcutDialog";
 import ImportDialog from "../shortcuts/ImportDialog";
 import VStartImportDialog from "../shortcuts/VStartImportDialog";
 import GroupPasswordDialog from "./GroupPasswordDialog";
@@ -46,7 +47,10 @@ export default function GroupPanel() {
   const [openSub, setOpenSub] = useState<"io" | "sys" | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; groupId: string } | null>(null);
   const [tabContextMenu, setTabContextMenu] = useState<{ x: number; y: number; tabId: string } | null>(null);
+  /** 分组列表空白处的右键菜单：接管原本的网页默认菜单 */
+  const [blankContextMenu, setBlankContextMenu] = useState<{ x: number; y: number } | null>(null);
   const [showAddGroup, setShowAddGroup] = useState(false);
+  const [addTargetGroupId, setAddTargetGroupId] = useState<string | null>(null);
   const [showAddTab, setShowAddTab] = useState(false);
   const [renameGroupId, setRenameGroupId] = useState<string | null>(null);
   const [bgColorGroupId, setBgColorGroupId] = useState<string | null>(null);
@@ -186,6 +190,7 @@ export default function GroupPanel() {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) closeMenu();
       setContextMenu(null);
       setTabContextMenu(null);
+      setBlankContextMenu(null);
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
@@ -324,6 +329,20 @@ export default function GroupPanel() {
     if (activeGroupId) await loadShortcuts(activeGroupId);
   };
 
+  /** 打开新建条目对话框：加密组先解锁，目标组自动展开并激活 */
+  const openAddDialog = (groupId: string | null) => {
+    if (!groupId) return;
+    const group = groups.find((g) => g.id === groupId);
+    if (group && isGroupLocked(group)) {
+      setPasswordDialog({ groupId, mode: "unlock" });
+      return;
+    }
+    setAddTargetGroupId(groupId);
+    setExpandedGroupId(groupId);
+    setActiveGroup(groupId);
+    loadShortcuts(groupId);
+  };
+
   const handleGroupClick = (groupId: string) => {
     const group = groups.find((g) => g.id === groupId);
     if (group && isGroupLocked(group)) {
@@ -345,6 +364,19 @@ export default function GroupPanel() {
     e.preventDefault();
     e.stopPropagation();
     setTabContextMenu({ x: e.clientX, y: e.clientY, tabId });
+  };
+
+  /** 空白处右键：拦下浏览器默认菜单，弹出应用菜单。
+   *  分组标题 / 标签 / 条目的处理器都 stopPropagation，不会冒泡到这里；
+   *  能进来的都是空白区——包括展开组内容区里没有条目的大片空白。 */
+  const handleBlankContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    // 收拢到视口内，避免菜单贴底/贴右被裁掉（菜单约 300px 高）
+    const x = Math.min(e.clientX, window.innerWidth - 154);
+    const y = Math.min(e.clientY, window.innerHeight - 320);
+    setBlankContextMenu({ x: Math.max(4, x), y: Math.max(4, y) });
+    setContextMenu(null);
+    setTabContextMenu(null);
   };
 
   const handleDeleteGroup = async (groupId: string) => {
@@ -386,21 +418,16 @@ export default function GroupPanel() {
     return items.length;
   };
 
-  /** 分组拖动时的落点：按分组标题中线判断插到第几个（跳过被拖动项自身）。
-   *  三段布局下内容元素也带 data-group-id，必须只取标题（.group-tab），
-   *  否则展开组的内容会把排序索引算乱。标题带横向排列且会换行，同行用 x、跨行用 y 判断。 */
-  const getGroupInsertIndex = (clientX: number, clientY: number, draggedId: string) => {
-    const items = Array.from(document.querySelectorAll(".group-list .group-tab[data-group-id]")) as HTMLElement[];
+  /** 分组拖动时的落点：按分组标题横条中线判断插到第几个（跳过被拖动项自身）。
+   *  展开组的内容也带 data-group-id，必须只取标题（.group-header），
+   *  否则内容会把排序索引算乱。 */
+  const getGroupInsertIndex = (clientY: number, draggedId: string) => {
+    const items = Array.from(document.querySelectorAll(".group-list .group-header[data-group-id]")) as HTMLElement[];
     let index = 0;
     for (const item of items) {
       if (item.dataset.groupId === draggedId) continue;
       const rect = item.getBoundingClientRect();
-      const cy = rect.top + rect.height / 2;
-      let before: boolean;
-      if (clientY < cy - rect.height) before = true;
-      else if (clientY > cy + rect.height) before = false;
-      else before = clientX < rect.left + rect.width / 2;
-      if (before) return index;
+      if (clientY < rect.top + rect.height / 2) return index;
       index++;
     }
     return index;
@@ -414,7 +441,7 @@ export default function GroupPanel() {
     const draggedGroupId = e.dataTransfer.getData("application/x-gstart-group");
     if (draggedGroupId) {
       const ids = filteredGroups.map((g) => g.id).filter((id) => id !== draggedGroupId);
-      const insertAt = Math.max(0, Math.min(getGroupInsertIndex(e.clientX, e.clientY, draggedGroupId), ids.length));
+      const insertAt = Math.max(0, Math.min(getGroupInsertIndex(e.clientY, draggedGroupId), ids.length));
       ids.splice(insertAt, 0, draggedGroupId);
       await reorderGroups(activeTabType, ids);
       return;
@@ -431,62 +458,6 @@ export default function GroupPanel() {
     // 外部文件拖入由 MainWindow 的 Tauri 原生拖放事件处理（浏览器拿不到完整路径），
     // 这里只处理内部快捷方式移动，避免重复添加或以文件名当路径。
     loadShortcuts(groupId);
-  };
-
-  /**
-   * 三段式布局：展开组及其之前的标题在内容上方，之后的标题在内容下方。
-   * 这样内容再多（中间区域内部滚动）也不会把下面的分组挤出可视区。
-   */
-  const splitGroupsByExpanded = () => {
-    const idx = filteredGroups.findIndex((g) => g.id === expandedGroupId);
-    if (idx < 0) return { upper: filteredGroups, lower: [] as typeof filteredGroups };
-    return {
-      upper: filteredGroups.slice(0, idx + 1), // 含展开组自身
-      lower: filteredGroups.slice(idx + 1),
-    };
-  };
-
-  /** 单个分组标题（横向 chip），上/下两条标题带共用同一套交互 */
-  const renderGroupTab = (group: (typeof filteredGroups)[number]) => {
-    const isExpanded = expandedGroupId === group.id;
-    const count = getGroupShortcuts(group.id).length;
-    return (
-      <div
-        key={group.id}
-        data-group-id={group.id}
-        className={`group-tab ${isExpanded ? "expanded" : ""} ${
-          dragOver?.groupId === group.id ? "drag-over" : ""
-        } ${group.bgColor ? "has-bg" : ""}`}
-        style={group.bgColor ? { backgroundColor: group.bgColor } : undefined}
-        title={group.name}
-        draggable
-        onDragStart={(e) => {
-          e.dataTransfer.setData("application/x-gstart-group", group.id);
-          e.dataTransfer.effectAllowed = "move";
-        }}
-        onDragEnd={() => setDragOver(null)}
-        onDragOver={(e) => {
-          e.preventDefault();
-          if (e.dataTransfer.types.includes("application/x-gstart-group")) {
-            setDragOver({ groupId: group.id, index: -1 });
-            return;
-          }
-          setDragOver({ groupId: group.id, index: getInsertIndex(group.id, e.clientY) });
-        }}
-        onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-            setDragOver((prev) => (prev?.groupId === group.id ? null : prev));
-          }
-        }}
-        onDrop={(e) => handleDrop(e, group.id)}
-        onClick={() => handleGroupClick(group.id)}
-        onContextMenu={(e) => handleGroupContextMenu(e, group.id)}
-      >
-        <span className="group-tab-name">{group.name}</span>
-        {group.password && <span className="group-lock" title="该分组已加密"><Icon name="lock" size={11} /></span>}
-        <span className="group-count">{count}</span>
-      </div>
-    );
   };
 
   const sortShortcuts = (list: import("../../stores/shortcutStore").Shortcut[]) => {
@@ -626,20 +597,40 @@ export default function GroupPanel() {
             <button className={`view-btn ${viewMode === "list" ? "active" : ""}`} onClick={() => setViewMode("list")} title="列表"><Icon name="list" size={13} /></button>
             <button className={`view-btn ${viewMode === "detail" ? "active" : ""}`} onClick={() => setViewMode("detail")} title="详细"><Icon name="rows" size={13} /></button>
           </div>
-          <select
-            className="sort-select"
-            value={sortMode}
-            onChange={(e) => setSortMode(e.target.value as "manual" | "usage" | "name")}
-            title="排序方式"
-          >
-            <option value="manual">手动排序</option>
-            <option value="usage">按使用频率</option>
-            <option value="name">按名称</option>
-          </select>
+          <div className="sort-mode-switcher" role="group" aria-label="排序方式">
+            <button
+              className={`view-btn ${sortMode === "manual" ? "active" : ""}`}
+              onClick={() => setSortMode("manual")}
+              title="手动排序"
+              aria-label="手动排序"
+            ><Icon name="sortManual" size={13} /></button>
+            <button
+              className={`view-btn ${sortMode === "usage" ? "active" : ""}`}
+              onClick={() => setSortMode("usage")}
+              title="按使用频率"
+              aria-label="按使用频率"
+            ><Icon name="sortFrequency" size={13} /></button>
+            <button
+              className={`view-btn ${sortMode === "name" ? "active" : ""}`}
+              onClick={() => setSortMode("name")}
+              title="按名称"
+              aria-label="按名称"
+            ><Icon name="typeIcon" size={13} /></button>
+          </div>
         </div>
-        <button className="add-group-btn" onClick={() => setShowAddGroup(true)} title="新建分组">
-          <Icon name="plus" size={12} /> 分组
-        </button>
+        <div className="toolbar-actions">
+          <button
+            className="add-shortcut-btn"
+            onClick={() => openAddDialog(expandedGroupId ?? activeGroupId)}
+            disabled={filteredGroups.length === 0}
+            title="添加软件 / 网址 / 文件夹 / 文件"
+          >
+            <Icon name="plus" size={12} /> 条目
+          </button>
+          <button className="add-group-btn" onClick={() => setShowAddGroup(true)} title="新建分组">
+            <Icon name="plus" size={12} /> 分组
+          </button>
+        </div>
       </div>
 
       {selectedIds.size > 0 && (
@@ -662,96 +653,109 @@ export default function GroupPanel() {
         </div>
       )}
 
-      {/* Group list — 三段式：上方标题条 / 展开内容 / 下方标题条 */}
-      <div className="group-list">
+      {/* Group list — 单列横条：每个分组占一整行，展开内容在下方且限高自身滚动，
+          内容再多也不会把下面的分组挤出可视区 */}
+      <div className="group-list" onContextMenu={handleBlankContextMenu}>
         {filteredGroups.length === 0 ? (
           <div className="empty-tab">
             <div className="empty-icon"><Icon name={iconName(activeTabData?.icon)} size={40} strokeWidth={1.2} /></div>
             <div className="empty-text">暂无{activeTabData?.name}分组</div>
             <button className="empty-btn" onClick={() => setShowAddGroup(true)}><Icon name="plus" size={12} /> 新建分组</button>
           </div>
-        ) : (() => {
-          const { upper, lower } = splitGroupsByExpanded();
-          const expandedGroup = filteredGroups.find((g) => g.id === expandedGroupId);
-          const expandedShortcuts = expandedGroup ? getGroupShortcuts(expandedGroup.id) : [];
+        ) : (
+          filteredGroups.map((group) => {
+            const groupShortcuts = getGroupShortcuts(group.id);
+            const isExpanded = expandedGroupId === group.id;
 
-          const handleStageDragOver = (e: React.DragEvent) => {
-            e.preventDefault();
-            if (!expandedGroup) return;
-            if (e.dataTransfer.types.includes("application/x-gstart-group")) {
-              setDragOver({ groupId: expandedGroup.id, index: -1 });
-              return;
-            }
-            setDragOver({ groupId: expandedGroup.id, index: getInsertIndex(expandedGroup.id, e.clientY) });
-          };
-
-          return (
-            <div className="group-stage-wrap">
-              {/* 上方标题条：展开组及之前的分组 */}
-              <div className="group-tab-strip group-tab-strip-top">
-                {upper.map(renderGroupTab)}
-              </div>
-
-              {/* 中间内容区：自身滚动，标题条始终可见 */}
-              {expandedGroup && (
+            return (
+              <div
+                key={group.id}
+                data-group-id={group.id}
+                className={`group-item ${isExpanded ? "expanded" : ""} ${dragOver?.groupId === group.id ? "drag-over" : ""} ${group.bgColor ? "has-bg" : ""}`}
+                style={group.bgColor ? { backgroundColor: group.bgColor } : undefined}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (e.dataTransfer.types.includes("application/x-gstart-group")) {
+                    setDragOver({ groupId: group.id, index: -1 });
+                    return;
+                  }
+                  setDragOver({ groupId: group.id, index: getInsertIndex(group.id, e.clientY) });
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                    setDragOver((prev) => (prev?.groupId === group.id ? null : prev));
+                  }
+                }}
+                onDrop={(e) => handleDrop(e, group.id)}
+              >
                 <div
-                  className={`group-content-stage ${expandedGroup.bgColor ? "has-bg" : ""}`}
-                  style={expandedGroup.bgColor ? { backgroundColor: expandedGroup.bgColor } : undefined}
-                  data-group-id={expandedGroup.id}
-                  onDragOver={handleStageDragOver}
-                  onDragLeave={(e) => {
-                    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                      setDragOver((prev) => (prev?.groupId === expandedGroup.id ? null : prev));
-                    }
+                  className="group-header"
+                  draggable
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData("application/x-gstart-group", group.id);
+                    e.dataTransfer.effectAllowed = "move";
                   }}
-                  onDrop={(e) => handleDrop(e, expandedGroup.id)}
+                  onDragEnd={() => setDragOver(null)}
+                  onClick={() => handleGroupClick(group.id)}
+                  onContextMenu={(e) => handleGroupContextMenu(e, group.id)}
                 >
-                  {isGroupLocked(expandedGroup) ? (
-                    <div
-                      className="group-locked"
-                      onClick={() => setPasswordDialog({ groupId: expandedGroup.id, mode: "unlock" })}
-                    >
-                      <Icon name="lock" size={12} /> 该分组已加密，点击输入密码
-                    </div>
-                  ) : (
-                    <div
-                      className={`group-content view-${viewMode}`}
-                      data-group-id={expandedGroup.id}
-                      data-group-content-id={expandedGroup.id}
-                    >
-                      {expandedShortcuts.length === 0 ? (
-                        <div className="group-empty" data-group-id={expandedGroup.id}>拖拽文件到此处添加</div>
-                      ) : (
-                        expandedShortcuts.map((shortcut, index) => (
-                          <ShortcutItem
-                            key={shortcut.id}
-                            shortcut={shortcut}
-                            selected={selectedIds.has(shortcut.id)}
-                            draggable={sortMode === "manual"}
-                            onSelect={(id, mods) => handleSelectShortcut(id, mods, expandedShortcuts.map((s) => s.id))}
-                            dropBefore={dragOver?.groupId === expandedGroup.id && dragOver.index === index}
-                            dropAfter={
-                              dragOver?.groupId === expandedGroup.id &&
-                              dragOver.index >= expandedShortcuts.length &&
-                              index === expandedShortcuts.length - 1
-                            }
-                          />
-                        ))
-                      )}
-                    </div>
-                  )}
+                  <span className="group-arrow"><Icon name={isExpanded ? "chevronDown" : "chevronRight"} size={11} /></span>
+                  <span className="group-name">{group.name}</span>
+                  {group.password && <span className="group-lock" title="该分组已加密"><Icon name="lock" size={11} /></span>}
+                  <span className="group-count">{groupShortcuts.length}</span>
+                  <button
+                    className="group-add-btn"
+                    title="在此分组添加条目"
+                    onClick={(e) => { e.stopPropagation(); openAddDialog(group.id); }}
+                    onMouseDown={(e) => e.stopPropagation()}
+                  >
+                    <Icon name="plus" size={11} />
+                  </button>
                 </div>
-              )}
-
-              {/* 下方标题条：展开组之后的分组，始终可见 */}
-              {lower.length > 0 && (
-                <div className="group-tab-strip group-tab-strip-bottom">
-                  {lower.map(renderGroupTab)}
-                </div>
-              )}
-            </div>
-          );
-        })()}
+                {isGroupLocked(group) ? (
+                  <div
+                    className="group-locked"
+                    onClick={() => setPasswordDialog({ groupId: group.id, mode: "unlock" })}
+                  >
+                    <Icon name="lock" size={12} /> 该分组已加密，点击输入密码
+                  </div>
+                ) : isExpanded && (
+                  <div
+                    className={`group-content-stage view-${viewMode} ${group.bgColor ? "has-bg" : ""}`}
+                    style={group.bgColor ? { backgroundColor: group.bgColor } : undefined}
+                    data-group-id={group.id}
+                    data-group-content-id={group.id}
+                  >
+                    {groupShortcuts.length === 0 ? (
+                      <div className="group-empty" data-group-id={group.id}>
+                        拖拽文件到此处添加
+                        <button className="group-empty-add" onClick={() => openAddDialog(group.id)}>
+                          或添加网址 / 软件…
+                        </button>
+                      </div>
+                    ) : (
+                      groupShortcuts.map((shortcut, index) => (
+                        <ShortcutItem
+                          key={shortcut.id}
+                          shortcut={shortcut}
+                          selected={selectedIds.has(shortcut.id)}
+                          draggable={sortMode === "manual"}
+                          onSelect={(id, mods) => handleSelectShortcut(id, mods, groupShortcuts.map((s) => s.id))}
+                          dropBefore={dragOver?.groupId === group.id && dragOver.index === index}
+                          dropAfter={
+                            dragOver?.groupId === group.id &&
+                            dragOver.index >= groupShortcuts.length &&
+                            index === groupShortcuts.length - 1
+                          }
+                        />
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
       </div>
 
       {/* Group context menu */}
@@ -765,6 +769,7 @@ export default function GroupPanel() {
         };
         return (
           <div className="context-menu" style={{ top: menu.y, left: menu.x, position: "fixed" }} onMouseDown={(e) => e.stopPropagation()}>
+            <div className="menu-item" onClick={() => { openAddDialog(menu.groupId); setContextMenu(null); }}>添加条目…</div>
             <div className="menu-item" onClick={() => { setRenameGroupId(menu.groupId); setContextMenu(null); }}>重命名</div>
             <div className="menu-item" onClick={() => { setBgColorGroupId(menu.groupId); setContextMenu(null); }}>背景色…</div>
             {menuGroup.password ? (
@@ -790,6 +795,44 @@ export default function GroupPanel() {
           <div className="menu-item" onClick={() => { setRenameTabId(tabContextMenu.tabId); setTabContextMenu(null); }}>重命名</div>
           <div className="menu-item" onClick={() => { setChangeIconTabId(tabContextMenu.tabId); setTabContextMenu(null); }}>修改图标</div>
           <div className="menu-item" onClick={() => handleDeleteTab(tabContextMenu.tabId)}>删除标签</div>
+        </div>
+      )}
+
+      {/* 分组列表空白处的右键菜单（取代网页默认菜单） */}
+      {blankContextMenu && (
+        <div
+          className="context-menu"
+          style={{ top: blankContextMenu.y, left: blankContextMenu.x, position: "fixed" }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <div
+            className={`menu-item ${!filteredGroups.length ? "disabled" : ""}`}
+            onClick={() => {
+              const target = expandedGroupId && filteredGroups.some((g) => g.id === expandedGroupId)
+                ? expandedGroupId
+                : filteredGroups[0]?.id ?? null;
+              setBlankContextMenu(null);
+              if (target) openAddDialog(target);
+            }}
+          >添加条目…</div>
+          <div className="menu-item" onClick={() => { setShowAddGroup(true); setBlankContextMenu(null); }}>新建分组</div>
+          <div className="menu-divider" />
+          <div className="menu-menu-label">图标大小</div>
+          <div className="menu-item" onClick={() => { setViewMode("large"); setBlankContextMenu(null); }}>
+            <span className="menu-icon">{viewMode === "large" ? "●" : "○"}</span>大图标
+          </div>
+          <div className="menu-item" onClick={() => { setViewMode("small"); setBlankContextMenu(null); }}>
+            <span className="menu-icon">{viewMode === "small" ? "●" : "○"}</span>小图标
+          </div>
+          <div className="menu-item" onClick={() => { setViewMode("list"); setBlankContextMenu(null); }}>
+            <span className="menu-icon">{viewMode === "list" ? "●" : "○"}</span>列表
+          </div>
+          <div className="menu-item" onClick={() => { setViewMode("detail"); setBlankContextMenu(null); }}>
+            <span className="menu-icon">{viewMode === "detail" ? "●" : "○"}</span>详细
+          </div>
+          <div className="menu-divider" />
+          <div className="menu-item" onClick={() => { setShowVStartImport(true); setBlankContextMenu(null); }}>从音速启动导入</div>
+          <div className="menu-item" onClick={() => { setShowImport(true); setBlankContextMenu(null); }}>批量导入快捷方式</div>
         </div>
       )}
 
@@ -1058,6 +1101,20 @@ export default function GroupPanel() {
         <ImportDialog
           onClose={() => setShowImport(false)}
           onImported={(_groupId, count) => toast(count > 0 ? `已导入 ${count} 个快捷方式` : "没有新增条目（可能已存在）", "success")}
+        />,
+        document.body,
+      )}
+      {addTargetGroupId && createPortal(
+        <AddShortcutDialog
+          groupId={addTargetGroupId}
+          onClose={() => setAddTargetGroupId(null)}
+          onAdded={() => {
+            const group = groups.find((g) => g.id === addTargetGroupId);
+            toast(`已添加到「${group?.name ?? "分组"}」`, "success");
+            setExpandedGroupId(addTargetGroupId);
+            setActiveGroup(addTargetGroupId);
+            loadShortcuts(addTargetGroupId);
+          }}
         />,
         document.body,
       )}

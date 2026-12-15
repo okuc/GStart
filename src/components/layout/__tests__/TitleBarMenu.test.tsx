@@ -55,4 +55,11 @@ describe("TitleBar 设置菜单", () => {
     // 前端 hide() 一旦被拒窗口就完全没反应，所以统一交给后端 ShowWindow
     expect(vi.mocked(invoke)).toHaveBeenCalledWith("hide_main_window");
   });
+
+  it("点最小化按钮也走后端 hide_main_window，不再走系统 minimize", () => {
+    render(<TitleBar />);
+    fireEvent.click(screen.getByTitle("最小化到托盘"));
+    // 最小化态会让 IsWindowVisible 仍为 true，中键 toggle 反向；统一收进托盘消除该状态
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("hide_main_window");
+  });
 });

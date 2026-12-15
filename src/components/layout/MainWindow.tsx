@@ -87,6 +87,11 @@ export default function MainWindow() {
   const [isVisible, setIsVisible] = useState(true);
   const [actualEdge, setActualEdge] = useState<Edge>(dockPosition || "right");
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 外部拖放的落点需要读当前分组，但不能让 drop 监听依赖 activeGroupId：
+  // 该值启动时会从 null 变成首个分组，导致监听反复注销/重注册，
+  // 异步注册未完成时的注销还会漏掉旧监听 → 两个监听并存 → 拖一次添加两条。
+  const activeGroupIdRef = useRef(activeGroupId);
+  useEffect(() => { activeGroupIdRef.current = activeGroupId; }, [activeGroupId]);
 
   // Detect which edge the window is physically closest to
   const detectNearestEdge = useCallback(async (): Promise<Edge> => {
@@ -236,57 +241,63 @@ export default function MainWindow() {
 
   // Handle native file drop from outside the app
   useEffect(() => {
+    // disposed 兜住卸载竞态：onDragDropEvent 是异步注册的，若在 await 期间
+    // 组件已卸载/effect 已重跑，注册完成时立刻把监听注销，绝不留下"僵尸监听"。
+    let disposed = false;
+    let unlistenFn: (() => void) | null = null;
     const setupDragDrop = async () => {
       const webview = getCurrentWebview();
       const unlisten = await webview.onDragDropEvent((event) => {
-        if (event.payload.type === "drop") {
-          const paths = event.payload.paths;
-          if (paths.length > 0) {
-            let targetGroupId: string | null = null;
-            const pos = (event.payload as any).position;
-            if (pos) {
-              // Tauri 上报的是物理像素，elementFromPoint 需要 CSS 像素。
-              const ratio = window.devicePixelRatio || 1;
-              const el = document.elementFromPoint(pos.x / ratio, pos.y / ratio);
-              const groupEl = el?.closest("[data-group-id]");
-              if (groupEl) {
-                targetGroupId = groupEl.getAttribute("data-group-id");
-              }
-            }
-            if (!targetGroupId) {
-              targetGroupId = activeGroupId;
-            }
-            if (!targetGroupId) return;
-            for (const filePath of paths) {
-              const name = filePath.replace(/^.*[/\\]/, "").replace(/\.[^.]+$/, "");
-              const ext = filePath.split(".").pop()?.toLowerCase() || "";
-              let shortcutType: "application" | "folder" | "file" = "application";
-              if (["exe", "lnk", "msi", "bat", "cmd", "msc", "pif", "com"].includes(ext)) {
-                shortcutType = "application";
-              } else if (["txt", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "jpg", "jpeg", "png", "gif", "zip", "rar", "7z", "mp3", "mp4", "json", "md", "csv"].includes(ext)) {
-                shortcutType = "file";
-              } else {
-                shortcutType = "folder";
-              }
-              addShortcut({
-                name,
-                target: filePath,
-                shortcutType,
-                groupId: targetGroupId,
-                runType: "normal",
-              }).then(() => {
-                loadShortcuts(targetGroupId!);
-              });
-            }
+        if (disposed || event.payload.type !== "drop") return;
+        const paths = event.payload.paths;
+        if (paths.length === 0) return;
+        let targetGroupId: string | null = null;
+        const pos = (event.payload as any).position;
+        if (pos) {
+          // Tauri 上报的是物理像素，elementFromPoint 需要 CSS 像素。
+          const ratio = window.devicePixelRatio || 1;
+          const el = document.elementFromPoint(pos.x / ratio, pos.y / ratio);
+          const groupEl = el?.closest("[data-group-id]");
+          if (groupEl) targetGroupId = groupEl.getAttribute("data-group-id");
+        }
+        // 从 ref 读当前分组，避免把 activeGroupId 放进 effect 依赖导致监听反复注册。
+        if (!targetGroupId) targetGroupId = activeGroupIdRef.current;
+        if (!targetGroupId) return;
+        for (const filePath of paths) {
+          const name = filePath.replace(/^.*[/\\]/, "").replace(/\.[^.]+$/, "");
+          const ext = filePath.split(".").pop()?.toLowerCase() || "";
+          let shortcutType: "application" | "folder" | "file" = "application";
+          if (["exe", "lnk", "msi", "bat", "cmd", "msc", "pif", "com"].includes(ext)) {
+            shortcutType = "application";
+          } else if (["txt", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "jpg", "jpeg", "png", "gif", "zip", "rar", "7z", "mp3", "mp4", "json", "md", "csv"].includes(ext)) {
+            shortcutType = "file";
+          } else {
+            shortcutType = "folder";
           }
+          addShortcut({
+            name,
+            target: filePath,
+            shortcutType,
+            groupId: targetGroupId,
+            runType: "normal",
+          }).then(() => {
+            loadShortcuts(targetGroupId!);
+          });
         }
       });
-      return unlisten;
+      if (disposed) {
+        // 注册期间已卸载：立刻注销，避免残留监听造成重复添加
+        unlisten();
+      } else {
+        unlistenFn = unlisten;
+      }
     };
-    let unlistenFn: (() => void) | null = null;
-    setupDragDrop().then((fn) => { unlistenFn = fn; });
-    return () => { unlistenFn?.(); };
-  }, [activeGroupId, addShortcut, loadShortcuts]);
+    setupDragDrop();
+    return () => {
+      disposed = true;
+      unlistenFn?.();
+    };
+  }, [addShortcut, loadShortcuts]);
 
   // Sync visibility with window focus
   useEffect(() => {

@@ -229,7 +229,7 @@ pnpm test:coverage
 | 前端单元/组件 | `pnpm test` | 15 个文件 / **156** 用例 | 全通过 |
 | 后端单元 | `cargo test --offline` | **87** passed / 5 ignored | 全通过 |
 | 前端构建 | `pnpm build` | 107 模块 | 通过，无警告 |
-| 可执行产物 | `pnpm tauri build --bundles nsis` | — | 成功（`release/gstart.exe` + NSIS 安装包） |
+| 可执行产物 | `pnpm tauri build --bundles nsis` | — | 成功（`release/GStart.exe` + NSIS 安装包） |
 
 **后端 5 个 ignored 用例**：图标提取与 GDI 绘制相关（需真实交互式桌面），
 以及 2 个读取本机 `User50` 真实数据的 VStart 端到端用例（无数据时按设计跳过）。

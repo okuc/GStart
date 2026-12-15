@@ -39,3 +39,17 @@ pub fn unregister_mouse_hotkey(key_combination: String) -> Result<(), String> {
     input_hook::unregister_combo(&key_combination);
     Ok(())
 }
+
+/// 开始录制鼠标热键：接下来按下的中键/侧键组合会通过 mouse-combo-captured 事件上报。
+#[tauri::command]
+pub fn start_mouse_capture() -> Result<(), String> {
+    input_hook::start_capture();
+    Ok(())
+}
+
+/// 取消鼠标热键录制。
+#[tauri::command]
+pub fn stop_mouse_capture() -> Result<(), String> {
+    input_hook::stop_capture();
+    Ok(())
+}

@@ -226,8 +226,35 @@ pub struct ResolveCtx {
     pub vu_root: String,
 }
 
+/// 系统盘。仅作为 VS: 无法从安装目录推断时的兜底，不再作为 VS: 的首选默认值。
 pub fn default_system_root() -> String {
     std::env::var("SystemDrive").unwrap_or_else(|_| "C:".to_string())
+}
+
+/// 取路径的盘符前缀：`D:\Program Files (x86)\VStart` → `D:`。
+/// UNC / 相对路径返回 None，不猜测。
+fn path_drive(path: &Path) -> Option<String> {
+    let s = path.to_string_lossy();
+    let b = s.as_bytes();
+    if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+        Some(s[..2].to_string())
+    } else {
+        None
+    }
+}
+
+/// `VS:` 的默认还原根。
+///
+/// VStart 用 `VS:` 记「当年那台机器上软件所在的盘」，后面跟的是盘内的各种目录
+/// （`VS:\Program Files\...`、`VS:\usersoft\...`、`VS:\soft\...`），本质就是一个盘符。
+/// 本机数据里的盘符早已失效，不能再用当前系统盘顶上——软件常常不在系统盘
+/// （本机系统盘 C:，但软件全装在 D:，`VS:` 指向的正是 D:）。
+///
+/// 最可靠的本地线索是 VStart 自己的安装盘：软件通常和它装在同一块盘。
+/// 从 `install_dir` 取盘符即可覆盖绝大多数情况；用户仍可在导入对话框里手动改
+/// 「VS: 指向」覆盖它。取不到盘符（UNC / 相对路径）时退回系统盘。
+pub fn default_vs_root(install_dir: &Path) -> String {
+    path_drive(install_dir).unwrap_or_else(default_system_root)
 }
 
 pub fn default_user_root() -> String {
@@ -660,9 +687,11 @@ fn preview_vstart_impl(
             install.display()
         ));
     }
+    // install 下面要 move 进 ctx，默认值先算好。
+    let vs_root = vs_root.unwrap_or_else(|| default_vs_root(&install));
     let ctx = ResolveCtx {
         install_dir: install,
-        vs_root: vs_root.unwrap_or_else(default_system_root),
+        vs_root,
         vu_root: vu_root.unwrap_or_else(default_user_root),
     };
     Ok(build_preview(&user_dir, &ctx))
@@ -1292,6 +1321,35 @@ mod tests {
     #[test]
     fn unknown_characters_become_placeholder() {
         assert_eq!(decode_field("!!"), "?");
+    }
+
+    #[test]
+    fn default_vs_root_follows_install_drive() {
+        // 核心回归：VS: 是软件所在盘，默认取 VStart 安装盘而不是系统盘。
+        // 本机系统盘是 C:，但 VStart 与软件都在 D:，必须还原成 D:。
+        assert_eq!(
+            super::default_vs_root(Path::new(r"D:\Program Files (x86)\VStart")),
+            "D:"
+        );
+        assert_eq!(super::default_vs_root(Path::new(r"C:\VStart")), "C:");
+        assert_eq!(super::default_vs_root(Path::new(r"E:\soft\音速启动")), "E:");
+        // 无盘符（UNC / 相对路径）时退回系统盘，不 panic
+        let fallback = super::default_vs_root(Path::new(r"\\server\share\VStart"));
+        assert_eq!(fallback, super::default_system_root());
+    }
+
+    #[test]
+    fn vs_prefix_uses_resolved_root_not_system_drive() {
+        // 端到端：安装盘 D: 作为 VS: 根，条目还原到 D 盘而非 C 盘。
+        let ctx = ResolveCtx {
+            install_dir: PathBuf::from(r"D:\Program Files (x86)\VStart"),
+            vs_root: super::default_vs_root(Path::new(r"D:\Program Files (x86)\VStart")),
+            vu_root: "C:\\Users\\me".into(),
+        };
+        assert_eq!(
+            resolve_plain("VS:\\Program Files\\WindTerm_2.7.0\\WindTerm.exe", &ctx),
+            "D:\\Program Files\\WindTerm_2.7.0\\WindTerm.exe"
+        );
     }
 
     #[test]

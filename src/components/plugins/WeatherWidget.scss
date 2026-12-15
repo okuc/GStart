@@ -141,3 +141,93 @@
     background: var(--hover, #e8f0fe);
   }
 }
+
+.weather-city-input button.cancel {
+  background: var(--muted, #eee);
+  color: var(--muted-foreground, #666);
+}
+
+.weather-city-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 8px 12px 0;
+
+  .city-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px 6px;
+    border-radius: 10px;
+    border: 1px solid var(--border, #e0e0e0);
+    font-size: 11px;
+    color: var(--text-secondary, #666);
+    cursor: pointer;
+    background: var(--bg, #fff);
+
+    &.active {
+      background: var(--accent, #4a90d9);
+      border-color: var(--accent, #4a90d9);
+      color: #fff;
+
+      .city-remove { color: #fff; }
+    }
+
+    .city-remove {
+      background: none;
+      border: none;
+      cursor: pointer;
+      color: var(--text-secondary, #999);
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+    }
+  }
+
+  .city-add {
+    width: 22px;
+    height: 20px;
+    border-radius: 10px;
+    border: 1px dashed var(--border, #e0e0e0);
+    background: none;
+    color: var(--text-secondary, #666);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+
+    &:hover { background: var(--hover, #e8f0fe); }
+  }
+}
+
+.weather-offline {
+  font-size: 11px;
+  color: var(--status-warning, #e67e22);
+  background: var(--status-warning-surface, #fdf2e9);
+  padding: 4px 8px;
+  border-radius: 3px;
+  margin-bottom: 10px;
+}
+
+.weather-forecast {
+  display: flex;
+  gap: 6px;
+  border-top: 1px solid var(--border, #e0e0e0);
+  padding-top: 10px;
+
+  .forecast-day {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 6px 2px;
+    border-radius: 4px;
+    background: var(--muted, #eee);
+  }
+
+  .forecast-date { font-size: 11px; color: var(--muted-foreground, #666); }
+  .forecast-icon { font-size: 18px; }
+  .forecast-temp { font-size: 11px; color: var(--text, #333); }
+}

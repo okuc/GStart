@@ -1,6 +1,6 @@
 [package]
 name = "gstart"
-version = "1.4.21"
+version = "1.4.22"
 edition = "2021"
 description = "GStart - 桌面快速启动工具，可导入 VStart 5.x 数据"
 authors = ["GStart Contributors"]
@@ -12,6 +12,12 @@ rust-version = "1.77"
 [lib]
 name = "gstart_lib"
 crate-type = ["lib", "cdylib", "staticlib"]
+
+# 可执行文件名取 bin target 名（package.name 只影响 crate 命名空间）。
+# 显式声明大小写正确的 GStart，产出 GStart.exe，与 productName 一致。
+[[bin]]
+name = "GStart"
+path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

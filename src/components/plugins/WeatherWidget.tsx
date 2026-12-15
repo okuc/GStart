@@ -1,98 +1,110 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import "./WeatherWidget.scss";
 import Icon from "../common/Icon";
+import {
+  parseWeather, readCache, writeCache, parseCities,
+  type WeatherSnapshot,
+} from "../../lib/weather";
 
 interface Props {
   onClose: () => void;
 }
 
-interface WeatherInfo {
-  city: string;
-  temp: string;
-  condition: string;
-  humidity: string;
-  wind: string;
-  icon: string;
-}
-
-const defaultWeather: WeatherInfo = {
-  city: "本地",
-  temp: "--",
-  condition: "未知",
-  humidity: "--",
-  wind: "--",
-  icon: "🌤️",
-};
-
 export default function WeatherWidget({ onClose }: Props) {
-  const [weather, setWeather] = useState<WeatherInfo>(defaultWeather);
+  const [cities, setCities] = useState<string[]>([]);
+  const [activeCity, setActiveCity] = useState("");
+  const [snapshot, setSnapshot] = useState<WeatherSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
-  const [city, setCity] = useState("");
+  const [offline, setOffline] = useState(false);
   const [editCity, setEditCity] = useState(false);
+  const [cityInput, setCityInput] = useState("");
+  const activeRef = useRef("");
+  activeRef.current = activeCity;
 
   useEffect(() => {
-    invoke<string | null>("get_config", { key: "weather_city" })
-      .then((val) => {
-        if (val) {
-          setCity(val);
-          fetchWeather(val);
-        } else {
-          setEditCity(true);
+    (async () => {
+      let list: string[] = [];
+      try {
+        const citiesRaw = await invoke<string | null>("get_config", { key: "weather_cities" });
+        list = parseCities(citiesRaw);
+        if (list.length === 0) {
+          const single = await invoke<string | null>("get_config", { key: "weather_city" });
+          list = parseCities(single);
         }
-      })
-      .catch(() => setEditCity(true));
+      } catch {}
+      setCities(list);
+      if (list.length > 0) {
+        setActiveCity(list[0]);
+        loadWeather(list[0]);
+      } else {
+        setEditCity(true);
+      }
+    })();
   }, []);
 
-  const fetchWeather = async (cityName: string) => {
+  const loadWeather = async (city: string) => {
+    const cached = readCache(city);
+    if (cached) setSnapshot(cached);
     setLoading(true);
     try {
-      // Try wttr.in API
-      const resp = await fetch(`https://wttr.in/${encodeURIComponent(cityName)}?format=j1`);
+      const resp = await fetch(`https://wttr.in/${encodeURIComponent(city)}?format=j1`);
       const data = await resp.json();
-      const current = data.current_condition?.[0];
-      if (current) {
-        const tempC = current.temp_C;
-        const humidity = current.humidity;
-        const desc = current.lang_zh?.[0]?.value || current.weatherDesc?.[0]?.value || "未知";
-        const windSpeed = current.windspeedKmph;
-
-        let icon = "🌤️";
-        const code = parseInt(current.weatherCode);
-        if (code <= 113) icon = "☀️";
-        else if (code <= 119) icon = "⛅";
-        else if (code <= 122) icon = "☁️";
-        else if (code <= 143) icon = "🌫️";
-        else if (code <= 182) icon = "🌧️";
-        else if (code <= 200) icon = "⛈️";
-        else if (code <= 230) icon = "🌨️";
-        else if (code <= 260) icon = "❄️";
-        else if (code <= 300) icon = "🌧️";
-        else icon = "🌤️";
-
-        setWeather({
-          city: cityName,
-          temp: `${tempC}°C`,
-          condition: desc,
-          humidity: `${humidity}%`,
-          wind: `${windSpeed} km/h`,
-          icon,
-        });
+      const parsed = parseWeather(data, city);
+      if (parsed) {
+        setSnapshot(parsed);
+        writeCache(parsed);
+        setOffline(false);
+        return;
       }
+      throw new Error("invalid data");
     } catch {
-      setWeather({ ...defaultWeather, city: cityName });
+      // 网络失败：保留缓存并标记离线，绝不把界面清空成 "--"
+      if (!cached) {
+        setSnapshot(null);
+      }
+      setOffline(true);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
-  const handleSaveCity = async () => {
-    if (!city.trim()) return;
+  const switchCity = (city: string) => {
+    if (city === activeRef.current) return;
+    setActiveCity(city);
+    setOffline(false);
+    setSnapshot(readCache(city));
+    loadWeather(city);
+  };
+
+  const persistCities = async (list: string[]) => {
+    setCities(list);
     try {
-      await invoke("set_config", { key: "weather_city", value: city.trim() });
-      setEditCity(false);
-      fetchWeather(city.trim());
+      await invoke("set_config", { key: "weather_cities", value: JSON.stringify(list) });
     } catch {}
   };
+
+  const handleAddCity = async () => {
+    const name = cityInput.trim();
+    if (!name || cities.includes(name)) { setEditCity(false); return; }
+    const list = [...cities, name].slice(0, 8);
+    await persistCities(list);
+    setCityInput("");
+    setEditCity(false);
+    switchCity(name);
+  };
+
+  const handleRemoveCity = async (city: string) => {
+    const list = cities.filter((c) => c !== city);
+    await persistCities(list);
+    if (city === activeCity) {
+      if (list.length > 0) switchCity(list[0]);
+      else { setActiveCity(""); setSnapshot(null); setEditCity(true); }
+    }
+  };
+
+  const current = snapshot?.current;
+  const forecast = snapshot?.forecast || [];
 
   return (
     <div className="weather-overlay" onClick={onClose}>
@@ -101,39 +113,72 @@ export default function WeatherWidget({ onClose }: Props) {
           <h3>天气</h3>
           <button className="close-btn" aria-label="关闭" onClick={onClose}><Icon name="x" size={13} /></button>
         </div>
+
+        {cities.length > 0 && (
+          <div className="weather-city-tabs">
+            {cities.map((city) => (
+              <span
+                key={city}
+                className={`city-chip ${city === activeCity ? "active" : ""}`}
+                onClick={() => switchCity(city)}
+              >
+                {city}
+                <button
+                  className="city-remove"
+                  title={`移除 ${city}`}
+                  onClick={(e) => { e.stopPropagation(); handleRemoveCity(city); }}
+                ><Icon name="x" size={9} /></button>
+              </span>
+            ))}
+            <button className="city-add" title="添加城市" onClick={() => { setCityInput(""); setEditCity(true); }}><Icon name="plus" size={11} /></button>
+          </div>
+        )}
+
         {editCity ? (
           <div className="weather-city-input">
             <input
               type="text"
-              value={city}
-              onChange={(e) => setCity(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleSaveCity()}
+              value={cityInput}
+              onChange={(e) => setCityInput(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && handleAddCity()}
               placeholder="输入城市名称..."
               autoFocus
             />
-            <button onClick={handleSaveCity}>确定</button>
+            <button onClick={handleAddCity}>确定</button>
+            {cities.length > 0 && <button className="cancel" onClick={() => setEditCity(false)}>取消</button>}
           </div>
         ) : (
           <div className="weather-body">
-            {loading ? (
+            {loading && !current ? (
               <div className="weather-loading">加载中...</div>
+            ) : !current ? (
+              <div className="weather-loading">暂无天气数据</div>
             ) : (
               <>
                 <div className="weather-main">
-                  <span className="weather-icon">{weather.icon}</span>
+                  <span className="weather-icon">{current.icon}</span>
                   <div className="weather-temp">
-                    <div className="temp-value">{weather.temp}</div>
-                    <div className="temp-city">{weather.city}</div>
+                    <div className="temp-value">{current.temp}</div>
+                    <div className="temp-city">{current.city}</div>
                   </div>
                 </div>
-                <div className="weather-condition">{weather.condition}</div>
+                <div className="weather-condition">{current.condition}</div>
                 <div className="weather-details">
-                  <div className="weather-detail">湿度: {weather.humidity}</div>
-                  <div className="weather-detail">风速: {weather.wind}</div>
+                  <div className="weather-detail">湿度: {current.humidity}</div>
+                  <div className="weather-detail">风速: {current.wind}</div>
                 </div>
-                <button className="weather-change-city" onClick={() => setEditCity(true)}>
-                  切换城市
-                </button>
+                {offline && <div className="weather-offline">网络不可用，显示缓存数据</div>}
+                {forecast.length > 0 && (
+                  <div className="weather-forecast">
+                    {forecast.map((day) => (
+                      <div key={day.date} className="forecast-day">
+                        <span className="forecast-date">{day.date.slice(5)}</span>
+                        <span className="forecast-icon">{day.icon}</span>
+                        <span className="forecast-temp">{day.minC}° / {day.maxC}°</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </>
             )}
           </div>

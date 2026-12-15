@@ -54,7 +54,7 @@ jobs:
           $version = "${{ steps.meta.outputs.version }}"
           $dir = "release/GStart-$version-portable"
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          Copy-Item "src-tauri/target/release/gstart.exe" "$dir/gstart.exe"
+          Copy-Item "src-tauri/target/release/GStart.exe" "$dir/GStart.exe"
           Copy-Item "packaging/PORTABLE-README.txt" "$dir/README.txt"
           Compress-Archive -Path "$dir/*" -DestinationPath "release/GStart-$version-x64-portable.zip" -Force
 

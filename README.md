@@ -35,7 +35,7 @@
 ## 功能特性
 
 - **侧边栏工具条** - 经典 Outlook 工具条式的窄边栏布局
-- **快捷方式管理** - 支持应用程序、文件夹、网址、文件的快捷启动
+- **快捷方式管理** - 支持应用程序、文件夹、网址、文件的快捷启动；工具栏 / 分组 + 号 / 右键菜单均可新建条目，网址支持快速登录
 - **分组管理** - 可自定义分组，支持拖拽排序
 - **全局热键** - 支持设置全局快捷键
 - **鼠标中键激活** - 中键点击呼出/隐藏窗口
@@ -46,7 +46,7 @@
 - **快速搜索** - 模糊匹配名称与路径，回车直达
 - **批量导入** - 扫描开始菜单、桌面或指定文件夹，一次导入几十上百个快捷方式
 - **从音速启动导入** - 直接读取 VStart 5.x 的 `User50` 数据，分组与快捷方式连同启动参数、工作目录一起搬过来
-- **插件系统** - 天气预报、日历、收集面板等
+- **插件系统** - 天气（多城市+预报）、日历（农历/节气/节假日+任务联动）、Markdown 记事本、收集面板，均可在面板开关
 - **便携支持** - 绿色软件，支持相对路径，数据全部在程序目录 `data/`
 - **自动备份** - 每天首次启动自动快照，保留最近 7 份，可一键回滚
 - **多选批量操作** - Ctrl/Shift 多选后批量删除或移动分组
@@ -106,7 +106,7 @@ pnpm tauri build --bundles nsis     # 只打 NSIS，跳过需要 WiX 的 MSI
 
 ```bash
 mkdir -p release/GStart-1.4.20-portable
-cp src-tauri/target/release/gstart.exe release/GStart-1.4.20-portable/
+cp src-tauri/target/release/GStart.exe release/GStart-1.4.20-portable/
 cp packaging/PORTABLE-README.txt release/GStart-1.4.20-portable/README.txt
 # 再压成 zip
 ```
